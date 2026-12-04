@@ -114,6 +114,17 @@ Comment la synchronisation traite vos corrections :
 - Dans la fiche d'une depense, la case "Activite" permet de la passer de Creation Nowis
   a un immeuble locatif, ou l'inverse.
 
+Factures en dollars americains (ou en euros, en livres) :
+- Dans la fiche, choisissez la devise de la facture et inscrivez ses montants tels
+  qu'ils y figurent (avant taxes, TPS, TVQ).
+- Le logiciel va chercher le taux de la Banque du Canada du jour de la facture (ou du
+  dernier jour ouvrable) et convertit en $ CA. C'est une conversion provisoire.
+- Des que vous avez le releve bancaire ou de carte, inscrivez le montant reellement
+  debite en $ CA. C'est ce montant, frais de conversion compris, qui va dans vos livres,
+  vos deductions et vos credits de taxe.
+- Les photos et PDF en USD sont reconnus. "A verifier" liste les factures en devise
+  qui attendent encore le montant de la banque.
+
 Les deux cles restent dans config.json sur votre ordinateur : ne partagez pas ce fichier.
 Si une cle est perdue ou volee, demandez qu'on la desactive : un nouvel essai avec
 cette cle sera alors refuse.

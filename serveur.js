@@ -13,7 +13,7 @@ const crypto = require('node:crypto');
 const os = require('node:os');
 const { execFile } = require('node:child_process');
 
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';
 const RACINE = __dirname;
 const PUBLIC = path.join(RACINE, 'public');
 const DONNEES = path.join(RACINE, 'donnees');
@@ -335,6 +335,27 @@ async function appelerAgent(prompt, images) {
   } finally {
     if (soumis) appel(`nowis_jobs?id=eq.${id}`, { method: 'DELETE' }).catch(() => undefined);
   }
+}
+
+/* ---------- Taux de change de la Banque du Canada ---------- */
+// Taux moyen quotidien publié (jours ouvrables). Pour une date sans taux (fin de semaine, congé), on prend le dernier jour publié avant.
+const DEVISES = ['USD', 'EUR', 'GBP'];
+const tauxCache = new Map();
+async function tauxBanqueCanada(devise, date) {
+  const cle = `${devise}|${date}`;
+  if (tauxCache.has(cle)) return tauxCache.get(cle);
+  const debut = new Date(`${date}T12:00:00`); debut.setDate(debut.getDate() - 10);
+  const serie = `FX${devise}CAD`;
+  let r;
+  try { r = await fetch(`https://www.bankofcanada.ca/valet/observations/${serie}/json?start_date=${debut.toISOString().slice(0, 10)}&end_date=${date}`, { redirect: 'error', signal: AbortSignal.timeout(15000) }); }
+  catch { throw Object.assign(new Error('La Banque du Canada est injoignable (connexion Internet?).'), { statut: 503, code: 'taux_indisponible' }); }
+  if (!r.ok) throw Object.assign(new Error(`La Banque du Canada ne répond pas (${r.status}).`), { statut: 503, code: 'taux_indisponible' });
+  const j = await r.json().catch(() => null);
+  const obs = (j && Array.isArray(j.observations) ? j.observations : []).filter(o => o.d <= date && o[serie] && +o[serie].v > 0);
+  if (!obs.length) throw Object.assign(new Error(`Aucun taux publié pour le ${date}.`), { statut: 404, code: 'taux_absent' });
+  const o = obs[obs.length - 1], res = { devise, date: o.d, taux: +o[serie].v };
+  tauxCache.set(cle, res);
+  return res;
 }
 
 /* ---------- Synchronisation avec le CRM nowis.store ---------- */
@@ -877,6 +898,11 @@ async function traiter(req, res) {
   if (req.method === 'POST' && p === '/api/envois/executer') {
     if (!courrielConfigure()) return erreur(res, 501, 'courriel_non_configure', 'L\'envoi de courriels n\'est pas configuré dans config.json.');
     return repondre(res, 200, await faireEnvois(quiDe(req)));
+  }
+  if (req.method === 'GET' && p === '/api/taux') {
+    const devise = String(url.searchParams.get('devise') || '').toUpperCase(), date = String(url.searchParams.get('date') || '');
+    if (!DEVISES.includes(devise) || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date > dateLocale()) return erreur(res, 400, 'invalid_argument', 'Devise ou date invalide.');
+    return repondre(res, 200, await tauxBanqueCanada(devise, date));
   }
   if (req.method === 'POST' && p === '/api/synchroniser') {
     if (!crmConfigure()) return erreur(res, 501, 'crm_non_configure', 'La synchronisation avec le CRM n\'est pas configurée.');
