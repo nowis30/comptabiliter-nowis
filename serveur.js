@@ -13,7 +13,7 @@ const crypto = require('node:crypto');
 const os = require('node:os');
 const { execFile } = require('node:child_process');
 
-const VERSION = '1.7.0';
+const VERSION = '1.8.0';
 const RACINE = __dirname;
 const PUBLIC = path.join(RACINE, 'public');
 const DONNEES = path.join(RACINE, 'donnees');
@@ -392,6 +392,14 @@ const categorieNowis = t => (REGLES_NOWIS.find(([re]) => re.test(t || '')) || [,
 /** Une facture du CRM classée par erreur comme dépense d'immeuble (sans immeuble) qui revient comme dépense de Création Nowis. */
 const reclasserNowis = (loc, champs) => loc.activite === 'immeuble' && !loc.immeuble && champs.activite === 'nowis';
 const RECLASSEE = "Reclassée : cette facture du CRM n'est liée à aucun immeuble, c'est une dépense de Création Nowis (travailleur autonome). Vérifiez la catégorie et la TPS/TVQ payées.";
+/** Part d'affaires inscrite la dernière fois pour ce fournisseur (dépense mixte de Création Nowis), sinon null. */
+function pctConnu(tiers) {
+  const k = String(tiers || '').trim().toLowerCase();
+  if (!k) return null;
+  const l = Object.values(D.ecritures).filter(x => x.type === 'depense' && x.activite === 'nowis' && String(x.tiers || '').trim().toLowerCase() === k && x.pctAffaires != null && x.pctAffaires !== '')
+    .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  return l.length ? +l[0].pctAffaires : null;
+}
 const ALIAS_IMMEUBLES = { 'maison blanche': 'Maison blanche', 'sur joel': 'Rue Joel', 'st lucien': 'Saint-Lucien', 'saint-lucien': 'Saint-Lucien' };
 const cle8 = id => String(id || '').replace(/-/g, '').slice(0, 8);
 const mode = m => MODES[String(m || '').toLowerCase()] || 'Autre';
@@ -472,7 +480,8 @@ function fusionner(x, source = 'nowis') {
     const { crmId, aVerifierNouveau, ...champs } = e;
     if (!loc) {
       const verrou = enVerrou(champs.date) && !['annulee', 'ecartee'].includes(champs.statut);
-      D.ecritures[id] = { ...champs, ...(verrou ? { statut: 'ecartee' } : {}),
+      const pct = champs.type === 'depense' && champs.activite === 'nowis' && champs.categorie !== 'Bien durable (immobilisation)' ? pctConnu(champs.tiers) : null;
+      D.ecritures[id] = { ...champs, ...(verrou ? { statut: 'ecartee' } : {}), ...(pct != null && pct < 100 ? { pctAffaires: pct } : {}),
         aVerifier: verrou ? 'Nouvelle dans le CRM, mais datée d\'une période verrouillée : elle est écartée de vos chiffres. Déverrouillez la période pour l\'intégrer.' : aVerifierNouveau || '',
         note: '', crm: { id: crmId, fp, sync: maintenant, source } };
       noter(id, 'creation', null);

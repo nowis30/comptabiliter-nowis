@@ -158,6 +158,14 @@ function convertirDevise(e){if(!estDevise(e))return;const t=tauxEffectif(e),dt=d
   // Un paiement unique du montant converti précédent suit la conversion (c'est le même débit, en $ CA).
   const P=e.paiements||[];if(P.length===1&&P[0].montant===avant)P[0].montant=total}
 const fmtDev=(c,d)=>((c||0)/100).toLocaleString("fr-CA",{minimumFractionDigits:2,maximumFractionDigits:2})+" "+d;
+/* Dépense à usage mixte (cellulaire, internet, abonnement aussi personnel) : seule la part d'affaires est déductible et donne droit aux CTI/RTI.
+   La part personnelle payée par l'entreprise est un retrait du propriétaire (compte 3200). Un bien durable se règle plutôt dans l'amortissement. */
+const avecPct=e=>e.type==="depense"&&e.activite==="nowis"&&e.categorie!==CAT_IMMO;
+const pctA=e=>avecPct(e)&&e.pctAffaires!=null&&e.pctAffaires!==""&&isFinite(+e.pctAffaires)?Math.min(100,Math.max(0,+e.pctAffaires))/100:1;
+const partAff=(e,v)=>Math.round((v||0)*pctA(e));
+/** La part d'affaires inscrite la dernière fois pour ce fournisseur (dépenses de Création Nowis), sinon null. */
+function pctConnu(tiers){const k=String(tiers||"").trim().toLowerCase();if(!k)return null;
+  const l=items.filter(x=>avecPct(x)&&String(x.tiers||"").trim().toLowerCase()===k&&x.pctAffaires!=null&&x.pctAffaires!=="").sort((a,b)=>(b.date||"").localeCompare(a.date||""));return l.length?+l[0].pctAffaires:null}
 const paye=e=>(e.paiements||[]).reduce((s,p)=>s+(p.montant||0),0);
 const deLAnnee=e=>(e.date||"").startsWith(annee);
 const estRevenu=e=>e.type==="facture"||e.type==="vente"||e.type==="loyer";
@@ -186,7 +194,7 @@ function lignes(list,{tiers="Client",immeuble=false}={}){
   list=[...list].sort((a,b)=>(b.date||"").localeCompare(a.date||""));
   const act=list.filter(compte);
   return `<div class="tablebox"><table><thead><tr><th>Date</th><th>N°</th><th>${tiers}</th><th>Description</th>${immeuble?"<th>Immeuble</th>":""}<th class="num">Avant taxes</th><th class="num">TPS</th><th class="num">TVQ</th><th class="num">Total</th><th>État</th></tr></thead><tbody>`+
-  list.map(e=>`<tr class="click ${compte(e)?"":"off"}" data-id="${esc(e.id)}" tabindex="0"><td style="white-space:nowrap">${esc(e.date)}</td><td style="white-space:nowrap">${esc(e.numero||"—")}</td><td>${esc(e.tiers||"—")}</td><td>${esc(e.description||"")}<span class="small muted"> · ${esc(e.categorie||"")}</span>${e.aVerifier?`<span class="flag">À vérifier : ${esc(e.aVerifier)}</span>`:""}</td>${immeuble?`<td>${esc(e.immeuble||"")}</td>`:""}<td class="num">${fmt(e.sousTotal)}</td><td class="num">${fmt(e.tps)}</td><td class="num">${fmt(e.tvq)}</td><td class="num">${fmt(e.total)}${estDevise(e)?`<br><span class="small muted">${fmtDev(devTotal(e),e.devise)}${e.banqueCAD>0?"":" · taux provisoire"}</span>`:""}</td><td>${pill(e)}</td></tr>`).join("")+
+  list.map(e=>`<tr class="click ${compte(e)?"":"off"}" data-id="${esc(e.id)}" tabindex="0"><td style="white-space:nowrap">${esc(e.date)}</td><td style="white-space:nowrap">${esc(e.numero||"—")}</td><td>${esc(e.tiers||"—")}</td><td>${esc(e.description||"")}<span class="small muted"> · ${esc(e.categorie||"")}${pctA(e)<1?` · ${Math.round(pctA(e)*100)} % affaires`:""}</span>${e.aVerifier?`<span class="flag">À vérifier : ${esc(e.aVerifier)}</span>`:""}</td>${immeuble?`<td>${esc(e.immeuble||"")}</td>`:""}<td class="num">${fmt(e.sousTotal)}</td><td class="num">${fmt(e.tps)}</td><td class="num">${fmt(e.tvq)}</td><td class="num">${fmt(e.total)}${estDevise(e)?`<br><span class="small muted">${fmtDev(devTotal(e),e.devise)}${e.banqueCAD>0?"":" · taux provisoire"}</span>`:""}</td><td>${pill(e)}</td></tr>`).join("")+
   `<tr class="total"><td colspan="${immeuble?5:4}">Total retenu (${act.length} écriture${act.length>1?"s":""})</td><td class="num">${fmt(sum(act,e=>e.sousTotal))}</td><td class="num">${fmt(sum(act,e=>e.tps))}</td><td class="num">${fmt(sum(act,e=>e.tvq))}</td><td class="num">${fmt(sum(act,e=>e.total))}</td><td></td></tr></tbody></table></div>`}
 function chercher(list){const q=filtre.q.trim().toLowerCase();return q?list.filter(e=>[e.numero,e.tiers,e.description,e.categorie,e.immeuble].join(" ").toLowerCase().includes(q)):list}
 
@@ -194,7 +202,7 @@ function chercher(list){const q=filtre.q.trim().toLowerCase();return q?list.filt
 function totaux(){
   const a=items.filter(e=>deLAnnee(e)&&compte(e)),n=a.filter(e=>e.activite==="nowis");
   const rev=n.filter(estRevenu),dep=[...n.filter(estCharge),...amortL(annee+"-01-01",annee+"-12-31")];
-  return{rev:sum(rev,e=>e.sousTotal),dep:sum(dep,e=>e.sousTotal),aRecevoir:sum(rev,e=>Math.max(0,e.total-paye(e))),revL:rev,depL:dep,tous:a}}
+  return{rev:sum(rev,e=>e.sousTotal),dep:sum(dep,cout),aRecevoir:sum(rev,e=>Math.max(0,e.total-paye(e))),revL:rev,depL:dep,tous:a}}
 function vApercu(){const t=totaux(),x=calcTaxes(annee+"-01-01",annee+"-12-31"),nv=items.filter(e=>e.aVerifier).length;
   const loy=t.tous.filter(e=>e.type==="loyer"),di=t.tous.filter(e=>e.activite==="immeuble"&&e.type==="depense");
   return `<section>
@@ -233,7 +241,7 @@ function vImmeubles(){const l=items.filter(e=>deLAnnee(e)&&e.activite==="immeubl
 function calcTaxes(du,au){const ins=regl.dateInscription||"9999";
   const l=items.filter(e=>compte(e)&&e.activite==="nowis"&&e.date>=du&&e.date<=au);
   const v=l.filter(estRevenu),d=l.filter(e=>e.type==="depense"&&e.date>=ins);
-  const r={ventes:sum(v,e=>e.sousTotal),tps:sum(v,e=>e.tps),tvq:sum(v,e=>e.tvq),cti:sum(d,e=>demiRepas(e,e.tps)),rti:sum(d,e=>demiRepas(e,e.tvq)),
+  const r={ventes:sum(v,e=>e.sousTotal),tps:sum(v,e=>e.tps),tvq:sum(v,e=>e.tvq),cti:sum(d,e=>demiRepas(e,partAff(e,e.tps))),rti:sum(d,e=>demiRepas(e,partAff(e,e.tvq))),
     avant:regl.dateInscription?v.filter(e=>e.date<ins&&(e.tps||e.tvq)).length:0, sansTaxe:v.filter(e=>e.date>=ins&&!e.tps&&!e.tvq).length};
   r.netTPS=r.tps-r.cti;r.netTVQ=r.tvq-r.rti;return r}
 function periodes(){const a=annee,T=[["T1 (janv.–mars)","01-01","03-31"],["T2 (avr.–juin)","04-01","06-30"],["T3 (juill.–sept.)","07-01","09-30"],["T4 (oct.–déc.)","10-01","12-31"],["Année complète","01-01","12-31"]];return T.map(([n,d,f])=>[n,`${a}-${d}`,`${a}-${f}`])}
@@ -300,7 +308,7 @@ const recDues=()=>recs.filter(r=>r.actif&&r.prochaine&&r.prochaine<=today()&&!(r
 const enRetard=()=>items.filter(e=>e.type==="facture"&&compte(e)&&solde(e)>0&&jours(e.echeance||decaler(e.date,"mensuel"),today())>0);
 function ecritureRec(r,d){const fin=decaler(d,"hebdo",0),deb=decaler(d,r.frequence,-1),x=new Date(d+"T12:00:00");x.setDate(x.getDate()-1);const per=`du ${dateFr(deb)} au ${dateFr(x.toISOString().slice(0,10))}`;
   const im=r.activite==="immeuble",tx=r.taxes&&!im&&regl.dateInscription&&d>=regl.dateInscription,s=r.sousTotal||0,tps=tx?montantTaxe(s,regl.tauxTPS):0,tvq=tx?montantTaxe(s,regl.tauxTVQ):0,ech=new Date(d+"T12:00:00");ech.setDate(ech.getDate()+(+r.delai||0));
-  return{type:r.type,activite:im?"immeuble":"nowis",source:"Récurrente : "+r.nom,numero:"",date:d,echeance:r.type==="facture"?ech.toISOString().slice(0,10):"",tiers:r.tiers||"",courriel:r.courriel||"",description:(r.description||r.nom).includes("{periode}")?(r.description).replace("{periode}",per):(r.description||r.nom)+" — "+per,categorie:r.categorie||"",sousTotal:s,tps,tvq,total:s+tps+tvq,statut:"impayee",paiements:[],immeuble:im?r.immeuble||"":"",part:im?(items.find(e=>e.immeuble===r.immeuble)?.part??100):100,aVerifier:r.type==="facture"?"Générée automatiquement : inscrivez le numéro de la facture émise et confirmez le montant.":"Générée automatiquement : confirmez le montant.",note:"",maj:new Date().toISOString()}}
+  return{type:r.type,activite:im?"immeuble":"nowis",source:"Récurrente : "+r.nom,numero:"",date:d,echeance:r.type==="facture"?ech.toISOString().slice(0,10):"",tiers:r.tiers||"",courriel:r.courriel||"",description:(r.description||r.nom).includes("{periode}")?(r.description).replace("{periode}",per):(r.description||r.nom)+" — "+per,categorie:r.categorie||"",sousTotal:s,tps,tvq,total:s+tps+tvq,statut:"impayee",paiements:[],immeuble:im?r.immeuble||"":"",part:im?(items.find(e=>e.immeuble===r.immeuble)?.part??100):100,aVerifier:r.type==="facture"?"Générée automatiquement : inscrivez le numéro de la facture émise et confirmez le montant.":"Générée automatiquement : confirmez le montant.",note:"",maj:new Date().toISOString(),...(r.type==="depense"&&!im&&pctConnu(r.tiers)!=null&&pctConnu(r.tiers)<100?{pctAffaires:pctConnu(r.tiers)}:{})}}
 async function genererRec(r){if(!db)return;let d=r.prochaine,n=0;try{while(d<=today()&&n<12&&!enVerrou(d)){await db.collection("ecritures").doc(`r-${r.id}-${d}`).set(ecritureRec(r,d));d=decaler(d,r.frequence);n++}
     const c={...r};delete c.id;c.prochaine=d;await db.collection("recurrences").doc(r.id).set(c);toast(`${n} écriture${n>1?"s":""} générée${n>1?"s":""} pour ${r.nom}`)}catch(e){toast("Génération interrompue. Réessayez.")}}
 const lienPaypal=e=>regl.paypalMe?`https://paypal.me/${encodeURIComponent(regl.paypalMe.replace(/^.*paypal\.me\//i,"").replace(/^@/,"").trim())}/${(solde(e)/100).toFixed(2)}CAD`:"";
@@ -385,7 +393,10 @@ function vReglages(){const f=(k,l,t="text",x="")=>`<label>${l}<input id="r-${k}"
 /* ---------- Mode comptable : formulaires ---------- */
 let fdocs={},fsel={form:"fpz",imm:""},curF=null;
 const H=t=>({h:t}),R=(k,no,t,auto)=>({k,no,t,auto}),T=(k,no,t,calc)=>({k,no,t,calc});
-const cout=e=>e.sousTotal+((regl.dateInscription&&e.date>=regl.dateInscription)?0:(e.tps||0)+(e.tvq||0));
+/* Coût porté aux dépenses : avant taxes (plus les taxes avant l'inscription), part d'affaires seulement; pour les repas, la moitié des taxes non récupérée s'ajoute au coût. */
+const inscrit=e=>!!(regl.dateInscription&&e.date>=regl.dateInscription);
+const cout=e=>{const rec=inscrit(e);let c=Math.round((e.sousTotal+(rec?0:(e.tps||0)+(e.tvq||0)))*pctA(e));
+  if(rec&&e.categorie===CAT_REPAS){const g=partAff(e,e.tps),q=partAff(e,e.tvq);c+=g-demiRepas(e,g)+q-demiRepas(e,q)}return c};
 const CLE={"Marchandises achetées":"achats","Matériel et fournitures":"fournitures","Logiciels et abonnements":"bureau","Outils d'intelligence artificielle":"bureau","Hébergement web et noms de domaine":"bureau","Petit matériel informatique":"bureau","Publicité":"pub","Frais de bureau":"bureau","Télécommunications":"services","Déplacements":"voyage","Honoraires professionnels":"honoraires","Frais bancaires":"interets",
   "Sous-traitance":"soustr","Formation et perfectionnement":"autres","Cotisations, permis et licences":"taxesaff","Assurances d'entreprise":"assurances","Repas et représentation":"repas","Livraison et messagerie":"livraison"};
 const CLI={"Taxes municipales":"impots","Taxes scolaires":"impots","Assurances":"assurances","Intérêts hypothécaires":"interets","Entretien et réparations":"entretien","Services publics":"services","Frais de gestion":"gestion"};
@@ -512,7 +523,8 @@ function ecritureDeTx(t){const a=t.out||t.in,im=imp.act==="immeuble"||t.type==="
   if(t.taxes&&!im){s=Math.round(a/(1+tp+tq));tps=montantTaxe(s,regl.tauxTPS);tvq=a-s-tps}
   const imm=im?imp.imm.trim():"",pt=im?(items.find(e=>e.activite==="immeuble"&&e.immeuble===imm)?.part??100):100;
   const mode=modeDe(t.desc);
-  return{type:t.type,activite:im?"immeuble":"nowis",source:"Relevé bancaire"+(imp.nom?" ("+imp.nom+")":""),numero:"",date:t.date,echeance:"",tiers:t.desc.slice(0,60),courriel:"",description:t.desc,categorie:t.cat||categorieAuto(t),sousTotal:s,tps,tvq,total:a,statut:"payee",paiements:[{date:t.date,montant:a,mode,ref:""}],immeuble:imm,part:pt,aVerifier:imp.flag?"Importée du relevé bancaire : confirmez la catégorie et les taxes.":"",note:"",maj:new Date().toISOString()}}
+  return{type:t.type,activite:im?"immeuble":"nowis",source:"Relevé bancaire"+(imp.nom?" ("+imp.nom+")":""),numero:"",date:t.date,echeance:"",tiers:t.desc.slice(0,60),courriel:"",description:t.desc,categorie:t.cat||categorieAuto(t),sousTotal:s,tps,tvq,total:a,statut:"payee",paiements:[{date:t.date,montant:a,mode,ref:""}],immeuble:imm,part:pt,aVerifier:imp.flag?"Importée du relevé bancaire : confirmez la catégorie et les taxes.":"",note:"",maj:new Date().toISOString(),
+    ...(!im&&t.type==="depense"&&pctConnu(t.desc.slice(0,60))!=null&&pctConnu(t.desc.slice(0,60))<100?{pctAffaires:pctConnu(t.desc.slice(0,60))}:{})}}
 async function importerTx(){if(!db){toast("Enregistrement indisponible ici.");return}
   if(imp.act==="immeuble"&&!imp.imm.trim()){toast("Inscrivez le nom de l'immeuble avant d'importer.");return}
   if(imp.tx.some(t=>t.sel&&enVerrou(t.date)))toast("Les transactions datées d'une période verrouillée sont ignorées.");const l=imp.tx.filter(t=>t.sel&&!items.some(e=>e.id===t.id)&&!enVerrou(t.date));if(!l.length){toast("Aucune transaction cochée.");return}
@@ -659,7 +671,8 @@ let journalM=[],gl={vue:"bilan",date:"",compte:1000},curJ=null;
 function journal(){const J=[];
   for(const e of items){if(e.activite!=="nowis"||!compte(e)||!e.date)continue;const vente=estRevenu(e),nom=`${TYPES[e.type]}${e.numero?" "+e.numero:""}${e.tiers?" · "+e.tiers:""}`;let L;
     if(vente){L=[[comptePerso(e.categorie,"R")||CR[e.categorie]||4090,0,e.sousTotal||0],[2100,0,e.tps||0],[2110,0,e.tvq||0]];L.unshift([1100,sum(L,x=>x[2]),0])}
-    else{const rec=regl.dateInscription&&e.date>=regl.dateInscription;L=[[comptePerso(e.categorie,"D")||CD[e.categorie]||5190,cout(e),0],[2100,rec?e.tps||0:0,0],[2110,rec?e.tvq||0:0,0]];L.push([2000,0,sum(L,x=>x[1])])}
+    else{const rec=inscrit(e),ct=rec?demiRepas(e,partAff(e,e.tps)):0,cq=rec?demiRepas(e,partAff(e,e.tvq)):0;let ch=cout(e),perso=(e.total||0)-ch-ct-cq;if(perso<0){ch+=perso;perso=0}
+      L=[[comptePerso(e.categorie,"D")||CD[e.categorie]||5190,ch,0],[2100,ct,0],[2110,cq,0]];if(perso)L.push([3200,perso,0]);L.push([2000,0,sum(L,x=>x[1])])}
     const tot=vente?L[0][1]:L[L.length-1][2];J.push({date:e.date,lib:nom,ref:e.id,lignes:L.filter(x=>x[1]||x[2])});
     const P=(e.paiements||[]).filter(x=>x.montant>0).map(x=>({date:x.date||e.date,montant:x.montant,mode:x.mode}));let recu=sum(P,x=>x.montant);
     if(e.statut==="payee"&&recu<tot)P.push({date:P.length?P[P.length-1].date:e.date,montant:tot-recu,mode:""});
@@ -1002,6 +1015,8 @@ function fiche(){const e=cur,im=e.activite==="immeuble",cats=e.type==="loyer"?["
    <label>TVQ${estDevise(e)?" ($ CA)":""}<input id="f-tvq" class="money" inputmode="decimal" value="${inp(e.tvq)}" ${estDevise(e)?"readonly":""}></label>
    <label>Total${estDevise(e)?" ($ CA)":""}<input id="f-total" class="money" value="${inp(e.total)}" readonly></label>
   </div>
+  ${avecPct(e)?`<div class="grid"><label>Part d'affaires (%)<input id="f-pctAffaires" type="number" min="0" max="100" step="1" value="${Math.round(pctA(e)*100)}"></label>
+   <p class="small muted span2" style="align-self:end;margin:0" id="f-pctTxt">${textePct(e)}</p></div>`:""}
   ${e.type==="loyer"?"":`<div class="row"><button type="button" id="calc">Calculer TPS ${String(regl.tauxTPS).replace(".",",")} % et TVQ ${String(regl.tauxTVQ).replace(".",",")} %</button><button type="button" id="zero">Sans taxes</button><button type="button" id="inclus">Le montant saisi inclut les taxes</button></div>`}
   <h3>Paiements ${e.type==="depense"?"faits":"reçus"}</h3>
   <div id="pays" style="display:flex;flex-direction:column;gap:6px">${e.paiements.map((p,i)=>`<div class="pay"><input type="date" data-p="${i}" data-k="date" value="${esc(p.date)}" aria-label="Date du paiement"><input class="money" data-p="${i}" data-k="montant" value="${inp(p.montant)}" aria-label="Montant"><select data-p="${i}" data-k="mode" aria-label="Mode">${MODES.map(m=>`<option ${p.mode===m?"selected":""}>${m}</option>`).join("")}</select><input data-p="${i}" data-k="ref" value="${esc(p.ref||"")}" placeholder="Référence" aria-label="Référence"><button type="button" data-delp="${i}" aria-label="Retirer ce paiement">×</button></div>`).join("")||`<span class="muted small">Aucun paiement inscrit.</span>`}</div>
@@ -1022,11 +1037,16 @@ function texteTaux(e){const t=tauxEffectif(e),d=e.devise;
   if(e.banqueCAD>0&&devTotal(e)>0)return `Taux réel : 1 ${d} = ${t.toFixed(4).replace(".",",")} $ CA, d'après le montant ${e.type==="depense"?"débité":"reçu"} (frais de conversion de la banque compris). C'est ce montant qui est inscrit dans vos livres.`;
   if(t>0)return `Conversion provisoire au taux de la Banque du Canada${e.tauxBdCDate?" du "+esc(e.tauxBdCDate):""} : 1 ${d} = ${String(t).replace(".",",")} $ CA. Inscrivez le montant ${e.type==="depense"?"débité":"reçu"} dès que vous avez le relevé.`;
   return "Inscrivez le montant débité en $ CA, ou obtenez le taux de la Banque du Canada pour une conversion provisoire."}
+function textePct(e){const p=pctA(e);
+  if(p>=1)return "Dépense entièrement pour l'entreprise. Pour un cellulaire, internet ou un abonnement aussi personnel, inscrivez la part utilisée pour le travail.";
+  const rec=inscrit(e),ct=rec?demiRepas(e,partAff(e,e.tps)):0,cq=rec?demiRepas(e,partAff(e,e.tvq)):0,ch=cout(e),perso=Math.max(0,(e.total||0)-ch-ct-cq);
+  return `Déductible : <b>${fmt(ch)}</b>${rec?` · CTI ${fmt(ct)} · RTI ${fmt(cq)}`:""} · part personnelle (retrait du propriétaire, non déductible) : ${fmt(perso)}. Gardez une note de la façon dont vous avez établi ce pourcentage.`}
 function lire(){{const pr=$("#f-pasDeRappel");if(pr)cur.pasDeRappel=pr.checked}const g=id=>{const el=$("#f-"+id);return el?el.value:undefined};
   for(const k of["date","numero","echeance","tiers","courriel","categorie","immeuble","description","statut","aVerifier","note"]){const v=g(k);if(v!==undefined)cur[k]=v.trim()}
   for(const k of["sousTotal","tps","tvq"])cur[k]=parse(g(k));
   if(g("devise")!==undefined){const d=g("devise");if(DEVISES.includes(d))cur.devise=d;else{for(const k of["devise","devSousTotal","devTps","devTvq","banqueCAD","tauxBdC","tauxBdCDate"])delete cur[k]}}
   if(g("part")!==undefined)cur.part=Math.min(100,Math.max(0,parseFloat(g("part"))||0));
+  if(g("pctAffaires")!==undefined){const v=parseFloat(String(g("pctAffaires")).replace(",","."));if(!isFinite(v)||v>=100)delete cur.pctAffaires;else cur.pctAffaires=Math.max(0,Math.round(v*100)/100)}
   cur.total=cur.sousTotal+cur.tps+cur.tvq;
   document.querySelectorAll("#pays [data-p]").forEach(el=>{const p=cur.paiements[+el.dataset.p];if(p)p[el.dataset.k]=el.dataset.k==="montant"?parse(el.value):el.value});
   if(estDevise(cur)&&g("devSousTotal")!==undefined){for(const k of["devSousTotal","devTps","devTvq","banqueCAD"])cur[k]=parse(g(k));const t=parseFloat(String(g("tauxBdC")||"").replace(",","."));cur.tauxBdC=t>0?Math.round(t*1e6)/1e6:0;convertirDevise(cur);cur.total=cur.sousTotal+cur.tps+cur.tvq}}
@@ -1052,7 +1072,8 @@ $("#fiche").addEventListener("click",async ev=>{const b=ev.target.closest("butto
     b.dataset.sur="1";b.textContent="Confirmer la suppression définitive";return}
   cur.total=cur.sousTotal+cur.tps+cur.tvq;fiche()});
 $("#fiche").addEventListener("change",async ev=>{const t=ev.target;
-  if(t.matches("#f-sousTotal,#f-tps,#f-tvq")){lire();$("#f-total").value=inp(cur.total)}
+  if(t.matches("#f-sousTotal,#f-tps,#f-tvq,#f-pctAffaires")){lire();$("#f-total").value=inp(cur.total);const x=$("#f-pctTxt");if(x)x.innerHTML=textePct(cur)}
+  else if(t.id==="f-categorie"&&cur.type==="depense"){const avant=avecPct(cur);lire();if(avant!==avecPct(cur))fiche()}
   else if(t.id==="f-devise"){lire();if(estDevise(cur)){if(!devTotal(cur)&&cur.total){cur.devSousTotal=cur.sousTotal;cur.devTps=cur.tps;cur.devTvq=cur.tvq;cur.banqueCAD=0}
       fiche();if(window.comptaServeur&&!cur.tauxBdC){try{const r=await comptaServeur.taux(cur.devise,cur.date||today());cur.tauxBdC=r.taux;cur.tauxBdCDate=r.date;convertirDevise(cur);cur.total=cur.sousTotal+cur.tps+cur.tvq}catch(e){toast(e.message||"Taux indisponible.")}}}fiche()}
   else if(t.matches("#f-devSousTotal,#f-devTps,#f-devTvq,#f-banqueCAD,#f-tauxBdC")){if(t.id==="f-tauxBdC")cur.tauxBdCDate="";lire();cur.total=cur.sousTotal+cur.tps+cur.tvq;
@@ -1063,6 +1084,7 @@ $("#fiche").addEventListener("change",async ev=>{const t=ev.target;
     if(!cats.includes(cur.categorie))cur.categorie=im?"Autre dépense d'immeuble":categorieTiers(cur.tiers);
     if(im){cur.part=cur.part??100;if(cur.tps||cur.tvq){cur.sousTotal=cur.total;cur.tps=0;cur.tvq=0}}else{cur.immeuble="";cur.part=100}fiche()}
   else if(t.id==="f-scan"&&t.files[0]){remplirFiche(t.files[0])}
+  else if(t.id==="f-tiers"&&avecPct(cur)&&cur.pctAffaires==null&&pctConnu(t.value)!=null&&pctConnu(t.value)<100){lire();cur.pctAffaires=pctConnu(cur.tiers);fiche();toast(`Part d'affaires de ${cur.pctAffaires} % reprise de la dernière dépense de ce fournisseur.`)}
   else if(t.id==="f-tiers"){const c=contacts.find(x=>(x.nom||"").toLowerCase()===t.value.trim().toLowerCase()),m=$("#f-courriel");if(c&&m&&!m.value)m.value=c.courriel||""}
   else if(t.id==="f-piece"&&t.files[0]){lire();toast("Envoi du fichier…");try{const {piece}=await televerser(t.files[0]);cur.pieces.push(piece);toast("Fichier joint. Enregistrez l'écriture pour le conserver.")}catch(e){toast(e&&e.code==="too_large"?"Fichier trop gros (maximum 20 Mo).":"Le fichier n'a pas pu être joint.")}fiche()}});
 $("#fiche").addEventListener("submit",async ev=>{ev.preventDefault();lire();
@@ -1196,12 +1218,12 @@ $("#vue").addEventListener("submit",async ev=>{if(ev.target.id!=="freg")return;e
 
 /* ---------- Export ---------- */
 const cell=v=>`"${String(v??"").replace(/"/g,'""')}"`,m2=c=>((c||0)/100).toFixed(2).replace(".",",");
-function csvEcritures(){const H=["Date","Type","Activité","Numéro","Client ou fournisseur","Description","Catégorie","Immeuble","Part %","Avant taxes","TPS","TVQ","Total","Payé","État","Retenu","Source","À vérifier","Notes"];
+function csvEcritures(){const H=["Date","Type","Activité","Numéro","Client ou fournisseur","Description","Catégorie","Immeuble","Part % (copropriété ou affaires)","Avant taxes","TPS","TVQ","Total","Payé","État","Retenu","Source","À vérifier","Notes"];
   const l=items.filter(deLAnnee).sort((a,b)=>(a.date||"").localeCompare(b.date||""));
-  return [H.map(cell).join(";"),...l.map(e=>[e.date,TYPES[e.type],e.activite==="nowis"?"Création Nowis":"Immeuble",e.numero,e.tiers,e.description,e.categorie,e.immeuble||"",e.activite==="immeuble"?(e.part??100):"",m2(e.sousTotal),m2(e.tps),m2(e.tvq),m2(e.total),m2(paye(e)),(STATUTS[e.statut]||[e.statut])[0],compte(e)?"oui":"non",e.source,e.aVerifier,e.note].map(cell).join(";"))].join("\r\n")}
+  return [H.map(cell).join(";"),...l.map(e=>[e.date,TYPES[e.type],e.activite==="nowis"?"Création Nowis":"Immeuble",e.numero,e.tiers,e.description,e.categorie,e.immeuble||"",e.activite==="immeuble"?(e.part??100):avecPct(e)?Math.round(pctA(e)*100):"",m2(e.sousTotal),m2(e.tps),m2(e.tvq),m2(e.total),m2(paye(e)),(STATUTS[e.statut]||[e.statut])[0],compte(e)?"oui":"non",e.source,e.aVerifier,e.note].map(cell).join(";"))].join("\r\n")}
 function csvRapport(){const t=totaux(),x=calcTaxes(annee+"-01-01",annee+"-12-31"),r=[["Rapport annuel "+annee,regl.nom],[],["REVENUS"]];
   groupe(t.revL).forEach(([k,v])=>r.push([k,m2(v)]));r.push(["Total revenus",m2(t.rev)],[],["DÉPENSES"]);
-  groupe(t.depL).forEach(([k,v])=>r.push([k,m2(v)]));r.push(["Total dépenses",m2(t.dep)],["Bénéfice net",m2(t.rev-t.dep)],[],["TPS/TVQ (année)"],["101 Ventes",m2(x.ventes)],["103 TPS perçue",m2(x.tps)],["106 CTI",m2(x.cti)],["113 TPS nette",m2(x.netTPS)],["203 TVQ perçue",m2(x.tvq)],["206 RTI",m2(x.rti)],["213 TVQ nette",m2(x.netTVQ)]);
+  groupe(t.depL,cout).forEach(([k,v])=>r.push([k,m2(v)]));r.push(["Total dépenses",m2(t.dep)],["Bénéfice net",m2(t.rev-t.dep)],[],["TPS/TVQ (année)"],["101 Ventes",m2(x.ventes)],["103 TPS perçue",m2(x.tps)],["106 CTI",m2(x.cti)],["113 TPS nette",m2(x.netTPS)],["203 TVQ perçue",m2(x.tvq)],["206 RTI",m2(x.rti)],["213 TVQ nette",m2(x.netTVQ)]);
   return r.map(l=>l.map(cell).join(";")).join("\r\n")}
 async function exporter(txt,nom){const data="﻿"+txt;
   if(dl){try{await dl.save({filename:nom,data});toast("Fichier prêt");return}catch(e){if(e&&e.code==="declined")return}}

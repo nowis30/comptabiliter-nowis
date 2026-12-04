@@ -125,6 +125,16 @@ Factures en dollars americains (ou en euros, en livres) :
 - Les photos et PDF en USD sont reconnus. "A verifier" liste les factures en devise
   qui attendent encore le montant de la banque.
 
+Depenses a usage mixte (cellulaire, internet, abonnement aussi personnel) :
+- Dans la fiche d'une depense de Creation Nowis, inscrivez la "Part d'affaires (%)".
+  Seule cette part est deductible et donne droit aux CTI/RTI; le reste est un retrait
+  du proprietaire (compte 3200), non deductible.
+- Le pourcentage est repris automatiquement pour les depenses suivantes du meme
+  fournisseur (saisie, CRM, import bancaire, depenses recurrentes).
+- Notez comment vous l'avez etabli (ex. : releve d'appels, heures d'utilisation) :
+  c'est ce qu'on vous demandera en cas de verification.
+- Un bien durable (ordinateur) ne se regle pas ici, mais dans l'amortissement.
+
 Les deux cles restent dans config.json sur votre ordinateur : ne partagez pas ce fichier.
 Si une cle est perdue ou volee, demandez qu'on la desactive : un nouvel essai avec
 cette cle sera alors refuse.
