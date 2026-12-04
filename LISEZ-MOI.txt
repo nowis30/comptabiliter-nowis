@@ -106,6 +106,13 @@ Comment la synchronisation traite vos corrections :
 - Pour exclure une ecriture du CRM de vos chiffres, mettez son etat a "Ecartee"
   plutot que de la supprimer (une ecriture supprimee reviendrait a la synchronisation).
 - Les depenses saisies seulement ici (photos, import bancaire) ne sont pas envoyees au CRM.
+- Une facture de fournisseur du CRM qui n'est liee a aucun immeuble est une depense de
+  Creation Nowis (travailleur autonome) : logiciels, outils d'IA, hebergement web, noms
+  de domaine, publicite, materiel informatique, etc. Sa categorie est devinee d'apres le
+  fournisseur; verifiez-la dans "A verifier". Le CRM laisse souvent ces factures en
+  brouillon : des qu'un paiement y est inscrit, elles comptent quand meme ici.
+- Dans la fiche d'une depense, la case "Activite" permet de la passer de Creation Nowis
+  a un immeuble locatif, ou l'inverse.
 
 Les deux cles restent dans config.json sur votre ordinateur : ne partagez pas ce fichier.
 Si une cle est perdue ou volee, demandez qu'on la desactive : un nouvel essai avec

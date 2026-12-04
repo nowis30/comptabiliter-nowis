@@ -13,7 +13,7 @@ const crypto = require('node:crypto');
 const os = require('node:os');
 const { execFile } = require('node:child_process');
 
-const VERSION = '1.5.0';
+const VERSION = '1.6.0';
 const RACINE = __dirname;
 const PUBLIC = path.join(RACINE, 'public');
 const DONNEES = path.join(RACINE, 'donnees');
@@ -347,6 +347,30 @@ const MODES = { transfer: 'Virement Interac', interac: 'Virement Interac', etran
 const CATS_IMM = { school_taxes: 'Taxes scolaires', municipal_taxes: 'Taxes municipales', property_taxes: 'Taxes municipales', insurance: 'Assurances',
   mortgage_interest: 'Intérêts hypothécaires', interest: 'Intérêts hypothécaires', maintenance: 'Entretien et réparations', repairs: 'Entretien et réparations',
   utilities: 'Services publics', electricity: 'Services publics', heating: 'Services publics', management: 'Frais de gestion', management_fees: 'Frais de gestion' };
+// Catégorie d'une dépense de Création Nowis devinée d'après le fournisseur (mêmes règles que l'import bancaire du logiciel).
+const REGLES_NOWIS = [
+  [/openai|chatgpt|anthropic|claude\.ai|\bomi\b|midjourney|suno|elevenlabs|perplexity|runway|replicate|hugging ?face|cursor|copilot|gemini|mistral|leonardo|heygen|synthesia|deepl/i, "Outils d'intelligence artificielle"],
+  [/namecheap|godaddy|vercel|render\.com|netlify|supabase|hostinger|cloudflare|digitalocean|amazon web services|\baws\b|bluehost|siteground|squarespace|\bwix\b|webflow|resend|domaine|domain/i, 'Hébergement web et noms de domaine'],
+  [/facebook|meta |meta platforms|instagram|google ads|linkedin ads|tiktok ads|publicit/i, 'Publicité'],
+  [/memory express|best buy|canada computers|ordinateurs canada|newegg|logitech/i, 'Petit matériel informatique'],
+  [/udemy|coursera|formation|webinaire/i, 'Formation et perfectionnement'],
+  [/postes canada|canada post|purolator|fedex|\bups\b/i, 'Livraison et messagerie'],
+  [/amazon|amzn/i, 'Matériel et fournitures'],
+  [/bell|videotron|telus|fizz|rogers|koodo|virgin/i, 'Télécommunications'],
+  [/google|microsoft|adobe|canva|github|apple\.com|dropbox|zoom|notion|figma|zapier|make\.com|1password|shopify/i, 'Logiciels et abonnements'],
+  [/comptable|notaire|avocat|cpa/i, 'Honoraires professionnels'],
+];
+/** Avant taxes, TPS et TVQ d'une facture de fournisseur du CRM; si seul l'écart avant taxes / total est connu, il est réparti au taux de la TPS. */
+function taxesFournisseur(i) {
+  const total = i.total || 0, st = i.sous_total || 0, tps = i.tps || 0, tvq = i.tvq || 0;
+  if ((tps || tvq) && st + tps + tvq === total) return { sousTotal: st, tps, tvq };
+  if (st > 0 && st < total) { const taxes = total - st, t5 = Math.min(taxes, Math.round(st * 0.05)); return { sousTotal: st, tps: t5, tvq: taxes - t5 }; }
+  return { sousTotal: total, tps: 0, tvq: 0 };
+}
+const categorieNowis = t => (REGLES_NOWIS.find(([re]) => re.test(t || '')) || [, 'Autre dépense'])[1];
+/** Une facture du CRM classée par erreur comme dépense d'immeuble (sans immeuble) qui revient comme dépense de Création Nowis. */
+const reclasserNowis = (loc, champs) => loc.activite === 'immeuble' && !loc.immeuble && champs.activite === 'nowis';
+const RECLASSEE = "Reclassée : cette facture du CRM n'est liée à aucun immeuble, c'est une dépense de Création Nowis (travailleur autonome). Vérifiez la catégorie et la TPS/TVQ payées.";
 const ALIAS_IMMEUBLES = { 'maison blanche': 'Maison blanche', 'sur joel': 'Rue Joel', 'st lucien': 'Saint-Lucien', 'saint-lucien': 'Saint-Lucien' };
 const cle8 = id => String(id || '').replace(/-/g, '').slice(0, 8);
 const mode = m => MODES[String(m || '').toLowerCase()] || 'Autre';
@@ -386,6 +410,17 @@ function ecrituresDuCrm(x) {
   }
   for (const i of x.factures_immeubles || []) {
     const paiements = (x.paiements_immeubles || []).filter(p => p.facture === i.id && !/cancel|annul/.test(String(p.statut))).map(p => ({ date: jour(p.date), montant: p.montant, mode: mode(p.mode), ref: p.reference || '' }));
+    const tiers = String(i.fournisseur || '').replace(/\s+/g, ' ').trim(), st = statutDe(i.statut, i.total, somme(paiements));
+    if (!String(i.immeuble || '').trim()) {
+      // Sans immeuble : c'est une dépense de Création Nowis (travailleur autonome), pas d'un immeuble locatif.
+      const cn = categorieNowis(tiers), t = taxesFournisseur(i);
+      // Le CRM laisse ces factures en brouillon même payées : un paiement inscrit les fait compter.
+      const statut = st === 'ecartee' && somme(paiements) > 0 ? statutDe('', i.total, somme(paiements)) : st;
+      sortie[`imm-${cle8(i.id)}`] = { crmId: i.id, type: 'depense', activite: 'nowis', source, numero: i.reference || '', date: jour(i.emise), echeance: jour(i.echeance),
+        tiers, courriel: '', description: cn, categorie: cn, ...t, total: i.total || 0,
+        statut, paiements, immeuble: '', part: 100, aVerifierNouveau: 'Venue du CRM : dépense de Création Nowis. Vérifiez la catégorie et la TPS/TVQ payées.' };
+      continue;
+    }
     const imm = nomImmeuble(i.immeuble), cat = CATS_IMM[i.categorie] || (/scolaire/i.test(i.fournisseur || '') ? 'Taxes scolaires' : /municipal/i.test(i.fournisseur || '') ? 'Taxes municipales' : "Autre dépense d'immeuble");
     sortie[`imm-${cle8(i.id)}`] = { crmId: i.id, type: 'depense', activite: 'immeuble', source, numero: i.reference || '', date: jour(i.emise), echeance: jour(i.echeance),
       tiers: String(i.fournisseur || '').replace(/\s+/g, ' ').trim(), courriel: '', description: cat, categorie: cat, sousTotal: i.total || 0, tps: 0, tvq: 0, total: i.total || 0,
@@ -432,10 +467,16 @@ function fusionner(x, source = 'nowis') {
       noter(id, 'modification', JSON.parse(JSON.stringify(loc)));
       const corrigeeIci = loc.maj && loc.maj > loc.crm.sync;
       const candidat = { ...loc }; for (const k of CHAMPS_CRM) candidat[k] = champs[k];
+      const recl = reclasserNowis(loc, champs);
+      if (recl) candidat.categorie = champs.categorie;
       const verrouille = refusVerrou('ecritures', loc, candidat);
       if (verrouille) {
         loc.aVerifier = `Le CRM a modifié cette écriture d'une période verrouillée (il indique ${fmt(e.total)}, ${STATUTS[e.statut] || e.statut}) : rien n'a été changé ici.`;
         r.aVerifier++;
+      } else if (recl) {
+        for (const k of CHAMPS_CRM) loc[k] = champs[k];
+        loc.categorie = champs.categorie; loc.aVerifier = RECLASSEE;
+        r.misesAJour++;
       } else if (corrigeeIci) {
         loc.aVerifier = `Modifiée dans le CRM depuis votre correction : le CRM indique ${fmt(e.total)}, ${STATUTS[e.statut] || e.statut}. Comparez et ajustez.`;
         r.aVerifier++;
