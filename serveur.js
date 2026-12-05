@@ -13,7 +13,7 @@ const crypto = require('node:crypto');
 const os = require('node:os');
 const { execFile } = require('node:child_process');
 
-const VERSION = '1.10.0';
+const VERSION = '1.11.0';
 const RACINE = __dirname;
 const PUBLIC = path.join(RACINE, 'public');
 const DONNEES = path.join(RACINE, 'donnees');
@@ -400,6 +400,21 @@ function pctConnu(tiers) {
     .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
   return l.length ? +l[0].pctAffaires : null;
 }
+/** Clé d'un fournisseur pour la mémoire des catégories (même règle que la page). */
+const cleTiers = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+  .replace(/^\s*(paypal|sq|sp|tst|pos|achat|paiement|pmt|interac|pre-?autorise|prelevement)\b\s*\*?/, '')
+  .replace(/[^a-z]+/g, ' ').trim().split(' ').filter(w => w.length > 1).slice(0, 3).join(' ');
+const GENERIQUES = new Set(['', 'Autre dépense', "Autre dépense d'immeuble"]);
+/** Catégorie de la dépense confirmée la plus récente de ce fournisseur (Création Nowis), sinon null. */
+function categorieApprise(tiers) {
+  const k = cleTiers(tiers);
+  if (!k) return null;
+  const meme = c => c === k || c.startsWith(k + ' ') || k.startsWith(c + ' ');
+  const l = Object.values(D.ecritures).filter(x => x.type === 'depense' && x.activite === 'nowis' && !x.aVerifier
+      && !['annulee', 'ecartee'].includes(x.statut) && !GENERIQUES.has(x.categorie || '') && meme(cleTiers(x.tiers)))
+    .sort((a, b) => (cleTiers(b.tiers) === k) - (cleTiers(a.tiers) === k) || String(b.date || '').localeCompare(String(a.date || '')));
+  return l.length ? l[0].categorie : null;
+}
 const ALIAS_IMMEUBLES = { 'maison blanche': 'Maison blanche', 'sur joel': 'Rue Joel', 'st lucien': 'Saint-Lucien', 'saint-lucien': 'Saint-Lucien' };
 const cle8 = id => String(id || '').replace(/-/g, '').slice(0, 8);
 const mode = m => MODES[String(m || '').toLowerCase()] || 'Autre';
@@ -481,6 +496,8 @@ function fusionner(x, source = 'nowis') {
     if (!loc) {
       const verrou = enVerrou(champs.date) && !['annulee', 'ecartee'].includes(champs.statut);
       const pct = champs.type === 'depense' && champs.activite === 'nowis' && champs.categorie !== 'Bien durable (immobilisation)' ? pctConnu(champs.tiers) : null;
+      const ap = champs.type === 'depense' && champs.activite === 'nowis' && champs.categorie !== 'Bien durable (immobilisation)' ? categorieApprise(champs.tiers) : null;
+      if (ap && ap !== champs.categorie) champs.categorie = ap; // la description reste celle du CRM
       D.ecritures[id] = { ...champs, ...(verrou ? { statut: 'ecartee' } : {}), ...(pct != null && pct < 100 ? { pctAffaires: pct } : {}),
         aVerifier: verrou ? 'Nouvelle dans le CRM, mais datée d\'une période verrouillée : elle est écartée de vos chiffres. Déverrouillez la période pour l\'intégrer.' : aVerifierNouveau || '',
         note: '', crm: { id: crmId, fp, sync: maintenant, source } };
