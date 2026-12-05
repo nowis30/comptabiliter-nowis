@@ -135,6 +135,15 @@ Depenses a usage mixte (cellulaire, internet, abonnement aussi personnel) :
   c'est ce qu'on vous demandera en cas de verification.
 - Un bien durable (ordinateur) ne se regle pas ici, mais dans l'amortissement.
 
+Pieces justificatives de la TPS/TVQ reclamee (CTI/RTI) :
+- Gardez chaque facture : joignez-la a la depense (photo ou PDF).
+- A partir de 100 $ (taxes comprises), inscrivez les numeros de TPS et de TVQ du
+  fournisseur (ils sont sur la facture). Ils sont retenus pour ses depenses suivantes.
+- A partir de 500 $, cochez que la facture porte votre nom, les modalites de paiement
+  et une description precise.
+- L'onglet TPS / TVQ liste, pour la periode choisie, les depenses a completer et le
+  montant de credits mal appuyes. "A verifier" le rappelle aussi.
+
 Les deux cles restent dans config.json sur votre ordinateur : ne partagez pas ce fichier.
 Si une cle est perdue ou volee, demandez qu'on la desactive : un nouvel essai avec
 cette cle sera alors refuse.

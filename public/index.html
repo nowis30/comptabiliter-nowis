@@ -333,7 +333,15 @@ function vTaxes(){if(!taxe.du){taxe={du:annee+"-01-01",au:annee+"-12-31"}}
   <div class="formbox">${L("—",x.netTPS+x.netTVQ<0?"Remboursement total demandé":"Total à payer à Revenu Québec",Math.abs(x.netTPS+x.netTVQ))}</div>
   ${x.sansTaxe?`<div class="note">${x.sansTaxe} vente(s) après votre date d'inscription n'ont ni TPS ni TVQ. Vérifiez-les dans <a href="#ventes">Ventes et factures</a>.</div>`:""}
   ${x.avant?`<div class="note">${x.avant} vente(s) portent des taxes avant votre date d'inscription. Vérifiez la date d'inscription ou ces factures.</div>`:""}
-  <p class="muted small">Les taxes sont comptées à la date de la facture, qu'elle soit payée ou non. Les factures annulées ou écartées sont exclues. Faites valider vos chiffres par un comptable avant de transmettre.</p></section>`}
+  <p class="muted small">Les taxes sont comptées à la date de la facture, qu'elle soit payée ou non. Les factures annulées ou écartées sont exclues. Faites valider vos chiffres par un comptable avant de transmettre.</p>
+  ${sectionPieces(taxe.du,taxe.au)}</section>`}
+function sectionPieces(du,au){const v=items.filter(e=>piecesVisees(e)&&e.date>=du&&e.date<=au),pb=v.map(e=>[e,problemesPieces(e)]).filter(([,P])=>P.length).sort((a,b)=>(a[0].date||"").localeCompare(b[0].date||""));
+  const risque=sum(pb,([e])=>taxesARisque(e)),ok=v.length-pb.length;
+  return `<h3>Pièces justificatives de vos CTI et RTI</h3>
+  <p class="muted small">Pour réclamer la TPS et la TVQ payées, il faut garder la facture. À partir de 100 $ (taxes comprises), elle doit porter les numéros de TPS et de TVQ du fournisseur; à partir de 500 $, aussi votre nom, les modalités de paiement et une description précise. Revenu Québec peut demander ces pièces pendant six ans.</p>
+  ${!v.length?`<p class="muted small">Aucune dépense avec TPS/TVQ réclamée dans cette période.</p>`:!pb.length?`<div class="info">Les ${v.length} dépense(s) avec TPS/TVQ réclamée de la période ont leurs pièces et numéros.</div>`:
+  `<div class="note"><b>${pb.length} dépense(s) sur ${v.length} à compléter</b>${risque?` · crédits de taxe mal appuyés : <b>${fmt(risque)}</b>`:""}. ${ok} sont complètes. Cliquez une ligne pour joindre la facture ou inscrire les numéros.</div>
+  <div class="tablebox"><table><thead><tr><th>Date</th><th>Fournisseur</th><th>Ce qui manque</th><th class="num">Total</th><th class="num">TPS + TVQ réclamées</th></tr></thead><tbody>${pb.map(([e,P])=>`<tr class="click" data-id="${esc(e.id)}" tabindex="0"><td style="white-space:nowrap">${esc(e.date)}</td><td>${esc(e.tiers||"—")}</td><td>${P.map(x=>esc(x.txt.split(" : ")[0].split(". ")[0])+(x.grave?"":" (conseil)")).join("<br>")}</td><td class="num">${fmt(e.total)}</td><td class="num">${fmt(demiRepas(e,partAff(e,e.tps))+demiRepas(e,partAff(e,e.tvq)))}</td></tr>`).join("")}</tbody></table></div>`}`}
 
 function groupe(l,f=e=>e.sousTotal){const m={};l.forEach(e=>{const k=e.categorie||"Non classé";m[k]=(m[k]||0)+f(e)});return Object.entries(m).sort((a,b)=>b[1]-a[1])}
 let rsel="resultats",rper={du:"",au:""};
@@ -455,6 +463,7 @@ async function saveAnnexe(nom,cl){if(!db){toast("Enregistrement indisponible ici
 function vVerifier(){const l=items.filter(e=>e.aVerifier).sort((a,b)=>(a.date||"").localeCompare(b.date||""));
   return `<section><h2>À vérifier</h2><p class="muted small">Points repérés en réunissant vos deux CRM. Ouvrez chaque ligne, corrigez au besoin, puis cliquez « Marquer comme vérifié ».</p>
   ${regl.dateInscription?"":`<div class="note"><b>Date d'inscription à la TPS/TVQ manquante.</b> Vos factures jusqu'au 19 octobre 2026 sont sans taxes et celles depuis le 31 octobre en portent. Inscrivez la date exacte dans les <a href="#reglages">Réglages</a>.</div>`}
+  ${(()=>{const x=items.filter(e=>problemesPieces(e).some(p=>p.grave));return x.length?`<div class="note"><b>${x.length} dépense(s) dont la TPS/TVQ réclamée n'est pas bien appuyée</b> (facture non jointe ou numéros du fournisseur manquants) : voir la liste dans <a href="#taxes">TPS / TVQ</a>.</div>`:""})()}
   ${(()=>{const x=items.filter(e=>compte(e)&&estDevise(e)&&!(e.banqueCAD>0));return x.length?`<div class="note"><b>${x.length} écriture(s) en devise étrangère sans montant de la banque.</b> Elles sont converties au taux de la Banque du Canada en attendant : inscrivez le montant réellement débité ou reçu en $ CA (${x.slice(0,6).map(e=>`<a href="#" class="lien-ecr" data-id="${esc(e.id)}">${esc(e.tiers||e.description||e.date)}</a>`).join(", ")}${x.length>6?", …":""}).</div>`:""})()}
   ${l.length?`<div class="tablebox"><table><thead><tr><th>Date</th><th>Écriture</th><th>Ce qu'il faut vérifier</th><th class="num">Total</th></tr></thead><tbody>${l.map(e=>`<tr class="click" data-id="${esc(e.id)}" tabindex="0"><td style="white-space:nowrap">${esc(e.date)}</td><td>${esc(TYPES[e.type])} ${esc(e.numero||"")}<br><span class="small muted">${esc(e.tiers||"")}</span></td><td>${esc(e.aVerifier)}</td><td class="num">${fmt(e.total)}</td></tr>`).join("")}</tbody></table></div>`:`<div class="info">Tout est vérifié.</div>`}</section>`}
 function vReglages(){const f=(k,l,t="text",x="")=>`<label>${l}<input id="r-${k}" type="${t}" value="${esc(regl[k]??"")}" ${x}></label>`;
@@ -1066,6 +1075,7 @@ function fiche(){const e=cur,im=e.activite==="immeuble",cats=e.type==="loyer"?["
    ${e.type==="facture"?`<label>Échéance<input id="f-echeance" type="date" value="${esc(e.echeance)}"></label>`:""}
    <label>${tiers}<input id="f-tiers" value="${esc(e.tiers)}" list="lt" autocomplete="off"></label>
    ${e.type==="facture"?`<label>Courriel du client<input id="f-courriel" value="${esc(e.courriel)}"></label>`:""}
+   ${e.type==="depense"&&!im?`<label>Numéros de TPS / TVQ du fournisseur<input id="f-noTaxes" value="${esc(e.noTaxes||"")}" placeholder="${esc(noTaxesConnu(e.tiers)||"123456789 RT0001 · 1234567890 TQ0001")}"></label>`:""}
    ${e.type==="depense"?`<label>Activité<select id="f-activite"><option value="nowis" ${im?"":"selected"}>Création Nowis (travailleur autonome)</option><option value="immeuble" ${im?"selected":""}>Immeuble locatif</option></select></label>`:""}
    <label>Catégorie<input id="f-categorie" value="${esc(e.categorie)}" list="lc"></label>
    ${im?`<label>Immeuble<input id="f-immeuble" value="${esc(e.immeuble)}" list="li"></label><label>Votre part (%)<input id="f-part" type="number" min="0" max="100" step="0.01" value="${e.part??100}"></label>`:""}
@@ -1091,6 +1101,8 @@ function fiche(){const e=cur,im=e.activite==="immeuble",cats=e.type==="loyer"?["
    <label>TVQ${estDevise(e)?" ($ CA)":""}<input id="f-tvq" class="money" inputmode="decimal" value="${inp(e.tvq)}" ${estDevise(e)?"readonly":""}></label>
    <label>Total${estDevise(e)?" ($ CA)":""}<input id="f-total" class="money" value="${inp(e.total)}" readonly></label>
   </div>
+  <div id="f-piecesbox">${boitePieces(e)}</div>
+  ${piecesVisees(e)&&(e.total||0)>=SEUIL_COMPLET?`<label class="check"><input type="checkbox" id="f-factureConforme" ${e.factureConforme?"checked":""}> La facture porte mon nom (ou Création Nowis), les modalités de paiement et une description précise</label>`:""}
   ${avecPct(e)?`<div class="grid"><label>Part d'affaires (%)<input id="f-pctAffaires" type="number" min="0" max="100" step="1" value="${Math.round(pctA(e)*100)}"></label>
    <p class="small muted span2" style="align-self:end;margin:0" id="f-pctTxt">${textePct(e)}</p></div>`:""}
   ${e.type==="loyer"?"":`<div class="row"><button type="button" id="calc">Calculer TPS ${String(regl.tauxTPS).replace(".",",")} % et TVQ ${String(regl.tauxTVQ).replace(".",",")} %</button><button type="button" id="zero">Sans taxes</button><button type="button" id="inclus">Le montant saisi inclut les taxes</button></div>`}
@@ -1113,11 +1125,38 @@ function texteTaux(e){const t=tauxEffectif(e),d=e.devise;
   if(e.banqueCAD>0&&devTotal(e)>0)return `Taux réel : 1 ${d} = ${t.toFixed(4).replace(".",",")} $ CA, d'après le montant ${e.type==="depense"?"débité":"reçu"} (frais de conversion de la banque compris). C'est ce montant qui est inscrit dans vos livres.`;
   if(t>0)return `Conversion provisoire au taux de la Banque du Canada${e.tauxBdCDate?" du "+esc(e.tauxBdCDate):""} : 1 ${d} = ${String(t).replace(".",",")} $ CA. Inscrivez le montant ${e.type==="depense"?"débité":"reçu"} dès que vous avez le relevé.`;
   return "Inscrivez le montant débité en $ CA, ou obtenez le taux de la Banque du Canada pour une conversion provisoire."}
+/* ---------- Pièces justificatives des CTI/RTI ----------
+   Exigences de l'ARC et de Revenu Québec selon le total de la facture (taxes comprises) :
+   moins de 100 $ : nom du fournisseur, date, total; 100 $ à 499,99 $ : en plus, ses numéros de TPS et de TVQ et les taxes;
+   500 $ ou plus : en plus, le nom de l'acheteur, les modalités de paiement et une description de ce qui est acheté. */
+const SEUIL_NO=10000,SEUIL_COMPLET=50000;
+const normNo=t=>String(t||"").toUpperCase().replace(/[\s.-]/g,"");
+const noTPS=t=>(normNo(t).match(/(\d{9})RT(\d{4})/)||[])[0]||"",noTVQ=t=>(normNo(t).match(/(\d{10})TQ(\d{4})/)||[])[0]||"";
+/** Le 9e chiffre d'un numéro d'entreprise fédéral est une clé de contrôle (Luhn). */
+function luhnOk(n){let t=0;for(let i=0;i<n.length;i++){let d=+n[n.length-1-i];if(i%2){d*=2;if(d>9)d-=9}t+=d}return t%10===0}
+/** Numéros de taxes du fournisseur : ceux de la dépense, sinon ceux de sa fiche de contact, sinon ceux de sa dernière dépense. */
+function noTaxesConnu(tiers){const k=String(tiers||"").trim().toLowerCase();if(!k)return "";const c=contacts.find(x=>String(x.nom||"").trim().toLowerCase()===k&&x.noTaxes);if(c)return c.noTaxes;
+  const l=items.filter(x=>x.noTaxes&&String(x.tiers||"").trim().toLowerCase()===k).sort((a,b)=>(b.date||"").localeCompare(a.date||""));return l.length?l[0].noTaxes:""}
+const piecesVisees=e=>compte(e)&&e.type==="depense"&&e.activite==="nowis"&&inscrit(e)&&((e.tps||0)+(e.tvq||0))>0;
+/** Ce qui manque pour que les CTI/RTI de cette dépense soient bien appuyés : [{grave, txt}]. */
+function problemesPieces(e){if(!piecesVisees(e))return[];const P=[],t=e.total||0,no=e.noTaxes||noTaxesConnu(e.tiers),g=noTPS(no),q=noTVQ(no);
+  if(!(e.pieces||[]).length)P.push({grave:true,txt:"Aucune facture jointe : sans pièce, les crédits de taxe peuvent être refusés lors d'une vérification."});
+  if(!String(e.tiers||"").trim())P.push({grave:true,txt:"Nom du fournisseur manquant."});
+  if(t>=SEUIL_NO){
+    if(e.tps>0){if(!g)P.push({grave:true,txt:"Numéro de TPS du fournisseur manquant (exigé à partir de 100 $) : il est sur la facture, sous la forme 123456789 RT0001."});
+      else if(!luhnOk(g.slice(0,9)))P.push({grave:true,txt:`Le numéro de TPS ${g} semble invalide (chiffre de contrôle) : vérifiez-le sur la facture ou dans le registre de la TPS/TVH de l'ARC.`})}
+    if(e.tvq>0&&!q)P.push({grave:true,txt:"Numéro de TVQ du fournisseur manquant (exigé à partir de 100 $) : sous la forme 1234567890 TQ0001."})}
+  if(t>=SEUIL_COMPLET&&!e.factureConforme)P.push({grave:false,txt:"Facture de 500 $ ou plus : confirmez qu'elle porte votre nom ou celui de Création Nowis, les modalités de paiement et une description précise de l'achat."});
+  if(estDevise(e)&&(!g||!q))P.push({grave:false,txt:"Fournisseur étranger : s'il est inscrit seulement au régime simplifié, ses taxes ne donnent pas droit aux CTI/RTI. Donnez-lui vos numéros de TPS et de TVQ pour qu'il cesse de les facturer."});
+  return P}
+function boitePieces(e){const P=problemesPieces(e);return P.length?`<div class="note"><b>Pièces pour réclamer la TPS/TVQ de cette dépense :</b><ul style="margin:6px 0 0;padding-left:20px">${P.map(x=>`<li>${x.grave?"":"<span class=\"muted\">(conseil)</span> "}${esc(x.txt)}</li>`).join("")}</ul></div>`:""}
+const taxesARisque=e=>problemesPieces(e).some(p=>p.grave)?demiRepas(e,partAff(e,e.tps))+demiRepas(e,partAff(e,e.tvq)):0;
 function textePct(e){const p=pctA(e);
   if(p>=1)return "Dépense entièrement pour l'entreprise. Pour un cellulaire, internet ou un abonnement aussi personnel, inscrivez la part utilisée pour le travail.";
   const rec=inscrit(e),ct=rec?demiRepas(e,partAff(e,e.tps)):0,cq=rec?demiRepas(e,partAff(e,e.tvq)):0,ch=cout(e),perso=Math.max(0,(e.total||0)-ch-ct-cq);
   return `Déductible : <b>${fmt(ch)}</b>${rec?` · CTI ${fmt(ct)} · RTI ${fmt(cq)}`:""} · part personnelle (retrait du propriétaire, non déductible) : ${fmt(perso)}. Gardez une note de la façon dont vous avez établi ce pourcentage.`}
-function lire(){{const pr=$("#f-pasDeRappel");if(pr)cur.pasDeRappel=pr.checked}const g=id=>{const el=$("#f-"+id);return el?el.value:undefined};
+function lire(){{const pr=$("#f-pasDeRappel");if(pr)cur.pasDeRappel=pr.checked}{const fc=$("#f-factureConforme");if(fc){if(fc.checked)cur.factureConforme=true;else delete cur.factureConforme}}
+  {const nt=$("#f-noTaxes");if(nt){const v=nt.value.trim();if(v)cur.noTaxes=v;else delete cur.noTaxes}}const g=id=>{const el=$("#f-"+id);return el?el.value:undefined};
   for(const k of["date","numero","echeance","tiers","courriel","categorie","immeuble","description","statut","aVerifier","note"]){const v=g(k);if(v!==undefined)cur[k]=v.trim()}
   for(const k of["sousTotal","tps","tvq"])cur[k]=parse(g(k));
   if(g("devise")!==undefined){const d=g("devise");if(DEVISES.includes(d))cur.devise=d;else{for(const k of["devise","devSousTotal","devTps","devTvq","banqueCAD","tauxBdC","tauxBdCDate"])delete cur[k]}}
@@ -1148,6 +1187,8 @@ $("#fiche").addEventListener("click",async ev=>{const b=ev.target.closest("butto
     b.dataset.sur="1";b.textContent="Confirmer la suppression définitive";return}
   cur.total=cur.sousTotal+cur.tps+cur.tvq;fiche()});
 $("#fiche").addEventListener("change",async ev=>{const t=ev.target;
+  if(t.id==="f-tiers"){const nt=$("#f-noTaxes");if(nt){nt.placeholder=noTaxesConnu(t.value)||"123456789 RT0001 · 1234567890 TQ0001"}}
+  if(t.matches("#f-noTaxes,#f-factureConforme,#f-tps,#f-tvq,#f-sousTotal,#f-tiers,#f-date")){setTimeout(()=>{const b=$("#f-piecesbox");if(!b)return;lire();b.innerHTML=boitePieces(cur)},0)}
   if(t.matches("#f-sousTotal,#f-tps,#f-tvq,#f-pctAffaires")){lire();$("#f-total").value=inp(cur.total);const x=$("#f-pctTxt");if(x)x.innerHTML=textePct(cur)}
   else if(t.id==="f-categorie"&&cur.type==="depense"){const avant=avecPct(cur);lire();if(avant!==avecPct(cur))fiche()}
   else if(t.id==="f-devise"){lire();if(estDevise(cur)){if(!devTotal(cur)&&cur.total){cur.devSousTotal=cur.sousTotal;cur.devTps=cur.tps;cur.devTvq=cur.tvq;cur.banqueCAD=0}
