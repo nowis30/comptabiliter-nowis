@@ -187,6 +187,17 @@ Echeances fiscales (onglet Echeances) :
 - Cochez "Fait" une fois l'obligation remplie. L'Apercu signale les echeances
   en retard et celles des 30 prochains jours.
 
+Methode rapide de la TPS/TVQ (onglet TPS / TVQ) :
+- Compare, pour la periode choisie, la taxe nette selon la methode normale
+  (taxes percues moins CTI/RTI) et selon la methode rapide : 3,6 % (TPS) et
+  6,6 % (TVQ) des ventes taxables taxes comprises, moins 1 % sur la premiere
+  tranche de 30 000 $ de l'exercice, moins les CTI/RTI sur immobilisations
+  (toujours reclamables). Affiche l'economie avant et apres impot.
+- Le choix se fait aupres de Revenu Quebec (formulaire FP-2074), au debut d'une
+  periode de declaration ; pour un declarant annuel, au plus tard le premier jour
+  du deuxieme trimestre (1er avril). Il dure au moins un an. Le logiciel ne fait
+  que comparer : il calcule toujours la declaration selon la methode normale.
+
 Les deux cles restent dans config.json sur votre ordinateur : ne partagez pas ce fichier.
 Si une cle est perdue ou volee, demandez qu'on la desactive : un nouvel essai avec
 cette cle sera alors refuse.

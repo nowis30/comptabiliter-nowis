@@ -345,6 +345,7 @@ function vTaxes(){if(!taxe.du){taxe={du:annee+"-01-01",au:annee+"-12-31"}}
   ${x.sansTaxe?`<div class="note">${x.sansTaxe} vente(s) après votre date d'inscription n'ont ni TPS ni TVQ. Vérifiez-les dans <a href="#ventes">Ventes et factures</a>.</div>`:""}
   ${x.avant?`<div class="note">${x.avant} vente(s) portent des taxes avant votre date d'inscription. Vérifiez la date d'inscription ou ces factures.</div>`:""}
   <p class="muted small">Les taxes sont comptées à la date de la facture, qu'elle soit payée ou non. Les factures annulées ou écartées sont exclues. Faites valider vos chiffres par un comptable avant de transmettre.</p>
+  ${sectionRapide(taxe.du,taxe.au)}
   ${sectionPieces(taxe.du,taxe.au)}</section>`}
 function sectionPieces(du,au){const v=items.filter(e=>piecesVisees(e)&&e.date>=du&&e.date<=au),pb=v.map(e=>[e,problemesPieces(e)]).filter(([,P])=>P.length).sort((a,b)=>(a[0].date||"").localeCompare(b[0].date||""));
   const risque=sum(pb,([e])=>taxesARisque(e)),ok=v.length-pb.length;
@@ -477,6 +478,34 @@ function vVerifier(){const l=items.filter(e=>e.aVerifier).sort((a,b)=>(a.date||"
   ${(()=>{const x=items.filter(e=>problemesPieces(e).some(p=>p.grave));return x.length?`<div class="note"><b>${x.length} dépense(s) dont la TPS/TVQ réclamée n'est pas bien appuyée</b> (facture non jointe ou numéros du fournisseur manquants) : voir la liste dans <a href="#taxes">TPS / TVQ</a>.</div>`:""})()}
   ${(()=>{const x=items.filter(e=>compte(e)&&estDevise(e)&&!(e.banqueCAD>0));return x.length?`<div class="note"><b>${x.length} écriture(s) en devise étrangère sans montant de la banque.</b> Elles sont converties au taux de la Banque du Canada en attendant : inscrivez le montant réellement débité ou reçu en $ CA (${x.slice(0,6).map(e=>`<a href="#" class="lien-ecr" data-id="${esc(e.id)}">${esc(e.tiers||e.description||e.date)}</a>`).join(", ")}${x.length>6?", …":""}).</div>`:""})()}
   ${l.length?`<div class="tablebox"><table><thead><tr><th>Date</th><th>Écriture</th><th>Ce qu'il faut vérifier</th><th class="num">Total</th></tr></thead><tbody>${l.map(e=>`<tr class="click" data-id="${esc(e.id)}" tabindex="0"><td style="white-space:nowrap">${esc(e.date)}</td><td>${esc(TYPES[e.type])} ${esc(e.numero||"")}<br><span class="small muted">${esc(e.tiers||"")}</span></td><td>${esc(e.aVerifier)}</td><td class="num">${fmt(e.total)}</td></tr>`).join("")}</tbody></table></div>`:`<div class="info">Tout est vérifié.</div>`}</section>`}
+/* ---------- Méthode rapide de la TPS/TVQ ---------- */
+// Entreprise de services au Québec : 3,6 % (TPS) et 6,6 % (TVQ) des ventes taxables taxes comprises, moins 1 % sur la première tranche de 30 000 $ de l'exercice.
+const RAPIDE={tps:.036,tvq:.066,credit:.01,tranche:3000000,plafond:40000000};
+/** Ventes taxables de Création Nowis taxes comprises, de du à au (les ventes sans taxes — détaxées ou hors Canada — restent à la méthode normale). */
+const ventesRapide=(du,au)=>sum(items.filter(e=>compte(e)&&e.activite==="nowis"&&estRevenu(e)&&(e.tps||e.tvq)&&e.date>=du&&e.date<=au&&e.date>=(regl.dateInscription||"9999")),e=>e.sousTotal+e.tps+e.tvq);
+function calcRapide(du,au){const x=calcTaxes(du,au),base=ventesRapide(du,au),deb=(regl.dateInscription>du.slice(0,4)+"-01-01"?regl.dateInscription:du.slice(0,4)+"-01-01"),
+  avant=ventesRapide(deb,du<deb?deb:new Date(new Date(du+"T12:00")-864e5).toISOString().slice(0,10)),cr=Math.max(0,Math.min(avant+base,RAPIDE.tranche)-Math.min(avant,RAPIDE.tranche))*RAPIDE.credit;
+  const immo=items.filter(e=>compte(e)&&estImmo(e)&&e.activite==="nowis"&&e.date>=du&&e.date<=au&&e.date>=(regl.dateInscription||"9999")),ctiI=sum(immo,e=>partAff(e,e.tps)),rtiI=sum(immo,e=>partAff(e,e.tvq));
+  const tps=Math.round(base*RAPIDE.tps-cr-ctiI),tvq=Math.round(base*RAPIDE.tvq-cr-rtiI),normal=x.netTPS+x.netTVQ,rapide=tps+tvq;
+  const an=+du.slice(0,4),ventesAn=sum(items.filter(e=>compte(e)&&e.activite==="nowis"&&estRevenu(e)&&(e.date||"").startsWith(String(an))),e=>e.sousTotal+e.tps+e.tvq);
+  return{base,cr:Math.round(cr),ctiI,rtiI,tps,tvq,rapide,normal,gain:normal-rapide,x,ventesAn,admissible:ventesAn<=RAPIDE.plafond}}
+function sectionRapide(du,au){if(!regl.dateInscription)return "";const r=calcRapide(du,au);if(!r.base&&!r.x.tps&&!r.x.tvq)return "";
+  const L=(t,v,c="")=>`<div class="formline ${c}"><span></span><span>${t}</span><span class="v">${fmt(v)}</span></div>`,m=vue()==="taxes"&&annee===du.slice(0,4)?marginal(revenusFiscaux(),annexes["impot-"+annee]||{}):.37;
+  const an=+du.slice(0,4),lim=`1er avril ${an+1}`;
+  return `<h3>Méthode rapide : est-elle avantageuse pour vous ?</h3>
+  <p class="muted small">Avec la méthode rapide, vous facturez toujours la TPS et la TVQ à vos clients, mais vous ne remettez qu'un pourcentage de vos ventes taxes comprises : <b>3,6 %</b> pour la TPS et <b>6,6 %</b> pour la TVQ (entreprise de services au Québec), moins un crédit de 1 % sur la première tranche de 30 000 $ de l'exercice. En échange, vous ne réclamez plus de CTI/RTI sur vos dépenses courantes ; seuls les achats d'immobilisations (ordinateur, véhicule…) donnent encore droit aux crédits. La différence que vous gardez est un revenu imposable.</p>
+  <div class="formbox">
+   ${L("Ventes taxables de la période, taxes comprises",r.base)}
+   ${L("TPS selon la méthode rapide (3,6 %, moins le crédit de 1 % et les CTI sur immobilisations)",r.tps)}
+   ${L("TVQ selon la méthode rapide (6,6 %, moins le crédit de 1 % et les RTI sur immobilisations)",r.tvq)}
+   ${L("Taxe nette selon la méthode rapide",r.rapide,"tot")}
+   ${L("Taxe nette selon la méthode normale (taxes perçues moins CTI et RTI)",r.normal,"tot")}
+   ${L(r.gain>=0?"Économie avec la méthode rapide, avant impôt":"Coût de la méthode rapide (la méthode normale est meilleure)",Math.abs(r.gain),"tot")}
+   ${r.gain>0?L("Économie après impôt (environ, à votre taux marginal)",Math.round(r.gain*(1-m))):""}</div>
+  ${r.ctiI?`<p class="small">Inclut ${fmt(r.ctiI+r.rtiI)} de CTI/RTI sur vos achats d'immobilisations de la période, qui restent réclamables avec la méthode rapide.</p>`:""}
+  <div class="${r.gain>0?"info":"note"} small">${r.gain>0?`Sur cette période, la méthode rapide vous aurait laissé <b>${fmt(r.gain)}</b> de plus. Elle est surtout avantageuse quand vos dépenses taxables sont faibles par rapport à vos ventes, ce qui est souvent le cas pour des services informatiques et web.`:`Sur cette période, vos crédits de taxe sur les dépenses dépassent ce que la méthode rapide laisserait : restez à la méthode normale, du moins tant que vous faites de gros achats taxables.`}
+   ${r.x.cti>3*Math.max(1,r.x.tps)?" Attention : cette période contient de grosses dépenses ponctuelles ; comparez plutôt sur une année complète typique.":""}</div>
+  <p class="muted small">${r.admissible?`Admissible : vos ventes taxables de ${an} (${fmt(r.ventesAn)}) sont sous le plafond de 400 000 $.`:`<b>Non admissible :</b> vos ventes de ${an} dépassent 400 000 $.`} Les services comptables, juridiques, de tenue de livres, de consultation financière ou fiscale ne peuvent pas l'utiliser ; vos services d'IA, de sites web, d'informatique et de gestion immobilière le peuvent. Le choix se fait auprès de Revenu Québec (formulaire FP-2074, qui vaut pour la TPS et la TVQ), à compter du premier jour d'une période de déclaration ; comme déclarant annuel, au plus tard le premier jour du deuxième trimestre de l'exercice (le ${lim} pour l'année ${an+1}). Il reste en vigueur au moins un an. Faites valider le choix par votre comptable.</p>`}
 /* ---------- Relevés 31 et calendrier des échéances ---------- */
 const finMois=(y,m)=>{const d=new Date(y,m,0);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`};
 const dateLongue=d=>new Date(d+"T12:00").toLocaleDateString("fr-CA",{day:"numeric",month:"long",year:"numeric"});
