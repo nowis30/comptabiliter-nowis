@@ -260,7 +260,7 @@ const part=e=>e.activite==="immeuble"?(e.part??100)/100:1;
 function toast(t){const el=$("#toast");el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,2600)}
 
 /* ---------- Navigation ---------- */
-const VUES=[["apercu","Aperçu"],["agent","Assistant"],["ventes","Ventes et factures"],["depenses","Dépenses"],["immeubles","Immeubles"],["contacts","Contacts"],["documents","Photos et courriels"],["import","Import bancaire"],["rapprochement","Rapprochement"],["taxes","TPS / TVQ"],["impot","Impôt à prévoir"],["recurrentes","Récurrentes et rappels"],["deplacements","Kilométrage et bureau"],["rapport","Rapports"],["grandlivre","Journal et bilan"],["comptable","Mode comptable"],["verifier","À vérifier"],["historique","Historique"],["reglages","Réglages"]];
+const VUES=[["apercu","Aperçu"],["echeances","Échéances"],["agent","Assistant"],["ventes","Ventes et factures"],["depenses","Dépenses"],["immeubles","Immeubles"],["rl31","Relevés 31"],["contacts","Contacts"],["documents","Photos et courriels"],["import","Import bancaire"],["rapprochement","Rapprochement"],["taxes","TPS / TVQ"],["impot","Impôt à prévoir"],["recurrentes","Récurrentes et rappels"],["deplacements","Kilométrage et bureau"],["rapport","Rapports"],["grandlivre","Journal et bilan"],["comptable","Mode comptable"],["verifier","À vérifier"],["historique","Historique"],["reglages","Réglages"]];
 function vue(){const h=location.hash.slice(1);return VUES.some(v=>v[0]===h)?h:"apercu"}
 function nav(){const v=vue(),n=items.filter(e=>e.aVerifier).length+(regl.dateInscription?0:1);
   $("#nav").innerHTML=VUES.map(([k,t])=>`<a href="#${k}" class="${k===v?"on":""}">${t}${k==="verifier"&&n&&ready?`<span class="n">${n}</span>`:""}</a>`).join("")}
@@ -268,7 +268,7 @@ function annees(){const s=new Set(items.map(e=>(e.date||"").slice(0,4)).filter(B
   $("#annee").innerHTML=[...s].sort().reverse().map(a=>`<option ${a===annee?"selected":""}>${a}</option>`).join("")}
 function render(){nav();annees();$("#sub").textContent=`${regl.nom} · ${regl.proprietaire}`;
   if(!ready){return}
-  $("#vue").innerHTML=({apercu:vApercu,ventes:vVentes,depenses:vDepenses,immeubles:vImmeubles,taxes:vTaxes,impot:vImpot,rapport:vRapport,comptable:vComptable,grandlivre:vGrandLivre,recurrentes:vRecurrentes,deplacements:vDeplacements,agent:vAgent,import:vImport,rapprochement:vRapprochement,historique:vHistorique,contacts:vContacts,documents:vDocuments,verifier:vVerifier,reglages:vReglages})[vue()]()}
+  $("#vue").innerHTML=({apercu:vApercu,ventes:vVentes,depenses:vDepenses,immeubles:vImmeubles,taxes:vTaxes,impot:vImpot,echeances:vEcheances,rl31:vRl31,rapport:vRapport,comptable:vComptable,grandlivre:vGrandLivre,recurrentes:vRecurrentes,deplacements:vDeplacements,agent:vAgent,import:vImport,rapprochement:vRapprochement,historique:vHistorique,contacts:vContacts,documents:vDocuments,verifier:vVerifier,reglages:vReglages})[vue()]()}
 addEventListener("hashchange",render);
 $("#annee").addEventListener("change",e=>{annee=e.target.value;taxe={du:"",au:""};render()});
 
@@ -293,6 +293,7 @@ function vApercu(){const t=totaux(),x=calcTaxes(annee+"-01-01",annee+"-12-31"),n
   return `<section>
   ${nv||!regl.dateInscription?`<div class="note"><b>${nv+(regl.dateInscription?0:1)} point(s) à vérifier</b> avant de produire vos déclarations. <a href="#verifier">Voir la liste</a></div>`:""}
   ${recDues().length?`<div class="info"><b>${recDues().length} écriture(s) récurrente(s) à générer.</b> <a href="#recurrentes">Voir</a></div>`:""}${enRetard().length?`<div class="note"><b>${enRetard().length} facture(s) en retard de paiement.</b> <a href="#recurrentes">Préparer les rappels</a></div>`:""}
+  ${(()=>{const T=today(),L=echeancesActives().filter(e=>!e.fait),r=L.filter(e=>e.date<T),p=L.filter(e=>e.date>=T&&jours(T,e.date)<=30);return r.length||p.length?`<div class="${r.length?"note":"info"}"><b>${r.length?r.length+" échéance(s) fiscale(s) en retard":""}${r.length&&p.length?" · ":""}${p.length?p.length+" dans les 30 prochains jours":""}</b> : ${[...r,...p].slice(0,3).map(e=>`${esc(e.t)} (${dateLongue(e.date)})`).join(" ; ")}${r.length+p.length>3?" ; …":""} <a href="#echeances">Voir le calendrier</a></div>`:""})()}
   ${barreCrm()}
   <h3>Création Nowis · ${annee}</h3>
   <div class="tiles">
@@ -476,6 +477,64 @@ function vVerifier(){const l=items.filter(e=>e.aVerifier).sort((a,b)=>(a.date||"
   ${(()=>{const x=items.filter(e=>problemesPieces(e).some(p=>p.grave));return x.length?`<div class="note"><b>${x.length} dépense(s) dont la TPS/TVQ réclamée n'est pas bien appuyée</b> (facture non jointe ou numéros du fournisseur manquants) : voir la liste dans <a href="#taxes">TPS / TVQ</a>.</div>`:""})()}
   ${(()=>{const x=items.filter(e=>compte(e)&&estDevise(e)&&!(e.banqueCAD>0));return x.length?`<div class="note"><b>${x.length} écriture(s) en devise étrangère sans montant de la banque.</b> Elles sont converties au taux de la Banque du Canada en attendant : inscrivez le montant réellement débité ou reçu en $ CA (${x.slice(0,6).map(e=>`<a href="#" class="lien-ecr" data-id="${esc(e.id)}">${esc(e.tiers||e.description||e.date)}</a>`).join(", ")}${x.length>6?", …":""}).</div>`:""})()}
   ${l.length?`<div class="tablebox"><table><thead><tr><th>Date</th><th>Écriture</th><th>Ce qu'il faut vérifier</th><th class="num">Total</th></tr></thead><tbody>${l.map(e=>`<tr class="click" data-id="${esc(e.id)}" tabindex="0"><td style="white-space:nowrap">${esc(e.date)}</td><td>${esc(TYPES[e.type])} ${esc(e.numero||"")}<br><span class="small muted">${esc(e.tiers||"")}</span></td><td>${esc(e.aVerifier)}</td><td class="num">${fmt(e.total)}</td></tr>`).join("")}</tbody></table></div>`:`<div class="info">Tout est vérifié.</div>`}</section>`}
+/* ---------- Relevés 31 et calendrier des échéances ---------- */
+const finMois=(y,m)=>{const d=new Date(y,m,0);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`};
+const dateLongue=d=>new Date(d+"T12:00").toLocaleDateString("fr-CA",{day:"numeric",month:"long",year:"numeric"});
+const nomsLoc=o=>String(o.locataires||"").split(/[\n;]+/).map(x=>x.trim()).filter(Boolean);
+/** Logements loués pendant l'année choisie : ceux des loyers inscrits, plus ceux ajoutés à la main. Adresse et locataires repris de l'an passé. */
+function logementsRl31(y){y=String(y||annee);const sv=(annexes["rl31-"+y]||{}).logements||[],prec=(annexes["rl31-"+(+y-1)]||{}).logements||[],m=new Map(sv.map(o=>[o.id,{...o}]));
+  for(const e of items.filter(x=>x.type==="loyer"&&compte(x)&&(x.date||"").startsWith(y))){const id=slug((e.immeuble||"")+" "+(e.tiers||""));
+    if(!m.has(id)){const p=prec.find(o=>o.id===id)||{};m.set(id,{id,immeuble:e.immeuble||"",logement:e.tiers||"",adresse:p.adresse||"",locataires:p.locataires||"",occupe:"",remis:false,transmis:false})}
+    const o=m.get(id);if(e.date>=y+"-12-01"||/d[ée]cembre/i.test(e.description||""))o.loyerDec=true}
+  return[...m.values()].map(o=>({...o,occupe:o.occupe||(o.loyerDec?"oui":"")})).sort((a,b)=>(a.immeuble+a.logement).localeCompare(b.immeuble+b.logement,"fr",{numeric:true}))}
+function etatRl31(o){if(o.occupe==="non")return["Aucun relevé","muted"];const p=[];if(o.occupe!=="oui")p.push("occupation au 31 décembre");if(!o.adresse)p.push("adresse");if(!nomsLoc(o).length)p.push("nom des locataires");
+  if(p.length)return["À compléter : "+p.join(", "),"warn"];return o.remis&&o.transmis?["Fait","ok"]:[o.remis?"À transmettre à Revenu Québec":o.transmis?"À remettre au locataire":"À produire",""]}
+function vRl31(){const L=logementsRl31(),lim=finMois(+annee+1,2),aProd=L.filter(o=>o.occupe!=="non"),nb=sum(aProd,o=>Math.max(1,nomsLoc(o).length));
+  return `<section><h2>Relevés 31 · logements loués au 31 décembre ${annee}</h2>
+  <p class="muted small">Comme propriétaire, vous devez produire un relevé 31 pour <b>chaque locataire ou sous-locataire</b> d'un logement loué le 31 décembre (loyer payé ou payable ce jour-là). Remettez une copie au locataire et transmettez l'autre à Revenu Québec au plus tard le <b>${dateLongue(lim)}</b>. Les locataires en ont besoin pour demander le crédit d'impôt pour solidarité. Vous pouvez en produire jusqu'à 5 sur papier ; au-delà, la transmission se fait en ligne. Pour un immeuble en copropriété, un seul relevé par locataire suffit : entendez-vous sur qui le produit. Le logiciel prépare la liste, il ne transmet rien.</p>
+  ${L.length?`<div class="tablebox"><table><thead><tr><th>Immeuble</th><th>Logement</th><th>Loué le 31 déc.</th><th>Adresse complète du logement</th><th>Locataires (un par ligne)</th><th>Remis</th><th>Transmis</th><th>État</th></tr></thead><tbody>
+  ${L.map((o,i)=>{const[t,c]=etatRl31(o);return `<tr data-rl="${i}"><td>${esc(o.immeuble)}</td><td>${o.manuel?`<input class="rl" data-k="logement" value="${esc(o.logement)}">`:esc(o.logement)}</td>
+   <td><select class="rl" data-k="occupe"><option value="" ${!o.occupe?"selected":""}>?</option><option value="oui" ${o.occupe==="oui"?"selected":""}>Oui</option><option value="non" ${o.occupe==="non"?"selected":""}>Non</option></select></td>
+   <td><input class="rl" data-k="adresse" value="${esc(o.adresse)}" placeholder="No, rue, app., ville, code postal"></td><td><textarea class="rl" data-k="locataires" rows="2">${esc(o.locataires)}</textarea></td>
+   <td><input type="checkbox" class="rl" data-k="remis" ${o.remis?"checked":""} aria-label="Remis au locataire"></td><td><input type="checkbox" class="rl" data-k="transmis" ${o.transmis?"checked":""} aria-label="Transmis à Revenu Québec"></td><td class="small ${c==="warn"?"":c}">${c==="warn"?`<b>${esc(t)}</b>`:esc(t)}</td></tr>`}).join("")}</tbody></table></div>
+  <p class="small">${nb} relevé(s) à produire pour ${aProd.length} logement(s).${nb>5?" Plus de 5 relevés : produisez-les en ligne.":""}</p>`:`<p class="muted">Aucun loyer inscrit en ${annee}. Ajoutez un logement si vous en louiez un au 31 décembre.</p>`}
+  <div class="row"><button class="primary" id="rlsave">Enregistrer</button><select id="rl-imm" style="width:auto">${[...new Set([...items.filter(e=>e.activite==="immeuble"&&e.immeuble).map(e=>e.immeuble)])].sort().map(n=>`<option>${esc(n)}</option>`).join("")}</select><button id="rladd">Ajouter un logement</button>${L.length?`<button id="rlcsv">Exporter la liste (CSV)</button>`:""}</div>
+  <p class="muted small">Le relevé demande aussi votre numéro d'identification (NAS ou NEQ) : il n'est pas conservé ici, inscrivez-le directement sur le relevé ou dans Mon dossier.</p>
+  <div id="csvout" hidden><p class="small muted">Le téléchargement n'est pas offert ici. Copiez le texte ci-dessous et collez-le dans Excel.</p><textarea id="csvtxt" rows="8" readonly></textarea></div></section>`}
+function lireRl31(){const L=logementsRl31();document.querySelectorAll("#vue tr[data-rl]").forEach(tr=>{const o=L[+tr.dataset.rl];tr.querySelectorAll(".rl").forEach(el=>{o[el.dataset.k]=el.type==="checkbox"?el.checked:el.value.trim()})});return L}
+async function saveRl31(L){if(!db){toast("Enregistrement indisponible ici.");return}const d={logements:L.map(({loyerDec,...o})=>o),maj:new Date().toISOString()};
+  try{await db.collection("annexes").doc("rl31-"+annee).set(d);annexes["rl31-"+annee]=d;toast("Relevés 31 enregistrés");render()}catch(e){toast("Enregistrement impossible. Réessayez.")}}
+
+/** Toutes les échéances fiscales autour d'aujourd'hui. */
+function echeances(){const y0=new Date().getFullYear(),L=[],ins=regl.dateInscription,net=(du,au)=>{const x=calcTaxes(du,au);return x.netTPS+x.netTVQ};
+  const add=(id,date,t,d,lien,montant,auto)=>L.push({id,date,t,d,lien,montant,auto:!!auto});
+  for(const y of[y0-1,y0,y0+1]){const p=y-1;
+    add(`impot-solde-${p}`,`${y}-04-30`,`Payer le solde d'impôt de ${p}`,"Impôt fédéral et du Québec, RRQ et RQAP du travailleur autonome. Des intérêts courent sur tout solde impayé après cette date.","#impot");
+    add(`impot-decl-${p}`,`${y}-06-15`,`Produire vos déclarations de revenus ${p}`,"Date limite des travailleurs autonomes (le solde, lui, devait être payé le 30 avril). Joignez le TP-80, le T2125 et les formulaires de location.","#comptable");
+    // Acomptes provisionnels : si le solde estimé de l'année précédente dépasse 1 800 $.
+    if(items.some(e=>(e.date||"").startsWith(String(p)))){const g=annee;annee=String(p);let x=null;try{x=calcImpot(revenusFiscaux(),annexes["impot-"+p]||{})}finally{annee=g}
+      const s=FISC[fiscDe(p).an].seuilAcomptes;if(x&&(x.soldeQc>s||x.soldeFed>s))[3,6,9,12].forEach((m,i)=>add(`acompte-${y}-${m}`,`${y}-${String(m).padStart(2,"0")}-15`,`Acompte provisionnel d'impôt ${y} (${i+1}/4)`,`Estimation basée sur ${p} : environ ${fmt(Math.round(Math.max(0,x.soldeQc)/4))} à Revenu Québec et ${fmt(Math.round(Math.max(0,x.soldeFed)/4))} à l'ARC. Payez de préférence le montant inscrit sur le rappel reçu.`,"#impot"))}
+    if(items.some(e=>e.type==="loyer"&&compte(e)&&(e.date||"").startsWith(String(p)))){const n=logementsRl31(p).filter(o=>o.occupe!=="non"),f=n.length&&n.every(o=>o.remis&&o.transmis);
+      add(`rl31-${p}`,finMois(y,2),`Relevés 31 de ${p} aux locataires et à Revenu Québec`,`${sum(n,o=>Math.max(1,nomsLoc(o).length))} relevé(s) pour ${n.length} logement(s) loué(s) au 31 décembre ${p}.${f?" Tous marqués comme remis et transmis.":""}`,"#rl31",null,f)}
+    if(!ins)continue;
+    if(regl.frequence==="annuelle"){if(ins<=`${p}-12-31`){const v=net(`${p}-01-01`,`${p}-12-31`);
+        if(v>0)add(`fpz-paie-${p}`,`${y}-04-30`,`Payer la TPS/TVQ nette de ${p}`,"Déclarant annuel, travailleur autonome : la taxe nette se paie au plus tard le 30 avril.","#taxes",v);
+        add(`fpz-decl-${p}`,`${y}-06-15`,`Produire la déclaration de TPS/TVQ ${p} (FPZ-500)`,"Déclarant annuel, travailleur autonome : la déclaration se produit au plus tard le 15 juin, dans Mon dossier pour les entreprises.","#taxes",v);
+        if(v>=300000)[[4,30],[7,31],[10,31],[13,31]].forEach(([m,j],i)=>add(`fpz-acompte-${y}-${i}`,finMois(m>12?y+1:y,m>12?1:m),`Acompte de TPS/TVQ ${y} (${i+1}/4)`,`Votre taxe nette de ${p} (${fmt(v)}) atteint 3 000 $ : des acomptes trimestriels d'environ ${fmt(Math.round(v/4))} sont exigés.`,"#taxes"))}}
+    else{const pas=regl.frequence==="mensuelle"?1:3;for(let m=pas;m<=12;m+=pas){const du=`${y}-${String(m-pas+1).padStart(2,"0")}-01`,au=finMois(y,m);if(au<ins)continue;
+      add(`fpz-${du}`,finMois(m===12?y+1:y,m===12?1:m+1),`Déclaration et paiement de TPS/TVQ (période du ${dateLongue(du)} au ${dateLongue(au)})`,"Déclaration FPZ-500 et paiement, un mois après la fin de la période.","#taxes",au<today()?net(du,au):null)}}}
+  const fait=(annexes.echeances||{}).fait||{};return L.map(e=>({...e,fait:!!fait[e.id]||e.auto})).sort((a,b)=>a.date.localeCompare(b.date))}
+function echeancesActives(){const T=today(),d=new Date();d.setDate(d.getDate()-120);const avant=d.toISOString().slice(0,10),d2=new Date();d2.setFullYear(d2.getFullYear()+1);const apres=d2.toISOString().slice(0,10);
+  return echeances().filter(e=>e.date<=apres&&(e.date>=T||(!e.fait&&e.date>=avant)))}
+function vEcheances(){const T=today(),L=echeancesActives(),ret=L.filter(e=>e.date<T&&!e.fait),av=L.filter(e=>e.date>=T);
+  const ligne=e=>{const j=jours(T,e.date);return `<tr class="${e.fait?"off":""}"><td style="white-space:nowrap"><b>${dateLongue(e.date)}</b><br><span class="small muted">${e.date<T?`il y a ${-j} jour(s)`:j===0?"aujourd'hui":`dans ${j} jour(s)`}</span></td>
+   <td><b>${esc(e.t)}</b>${e.montant!=null?` · ${e.montant<0?"remboursement de ":""}${fmt(Math.abs(e.montant))}`:""}<br><span class="small muted">${esc(e.d)}</span> <a href="${e.lien}" class="small">Ouvrir</a></td>
+   <td><label class="check"><input type="checkbox" data-ech="${esc(e.id)}" ${e.fait?"checked":""}> Fait</label></td></tr>`};
+  return `<section><h2>Échéances fiscales</h2><p class="muted small">Vos dates limites pour les 12 prochains mois, tirées de vos réglages (fréquence de TPS/TVQ : ${esc(regl.frequence||"annuelle")}${regl.dateInscription?"":", date d'inscription manquante"}) et de vos données. Cochez « Fait » une fois l'obligation remplie. Quand une date tombe un samedi, un dimanche ou un jour férié, elle est reportée au jour ouvrable suivant.</p>
+  ${ret.length?`<h3>En retard</h3><div class="note">Ces obligations sont passées et pas encore cochées. Si c'est déjà fait, cochez-les ; sinon, faites-les rapidement pour limiter les intérêts et pénalités.</div><div class="tablebox"><table><tbody>${ret.map(ligne).join("")}</tbody></table></div>`:""}
+  <h3>À venir</h3>${av.length?`<div class="tablebox"><table><tbody>${av.map(ligne).join("")}</tbody></table></div>`:`<p class="muted">Aucune échéance dans les 12 prochains mois.</p>`}</section>`}
+async function cocherEcheance(id,v){if(!db){toast("Enregistrement indisponible ici.");return}const f={...((annexes.echeances||{}).fait||{})};if(v)f[id]=today();else delete f[id];const d={fait:f,maj:new Date().toISOString()};
+  try{await db.collection("annexes").doc("echeances").set(d);annexes.echeances=d;render()}catch(e){toast("Enregistrement impossible. Réessayez.")}}
 /* ---------- Impôt et cotisations à mettre de côté ---------- */
 // Paramètres 2026 (montants en cents). Sources : ARC, Revenu Québec, Retraite Québec.
 const FISC={2026:{
@@ -1365,6 +1424,9 @@ $("#vue").addEventListener("click",ev=>{const t=ev.target;
   else if(b.id==="vsave")saveAnnexe("vehicule","vv");
   else if(b.id==="bsave2")saveAnnexe("bureau","bb");
   else if(b.id==="isave")saveAnnexe("impot","ii").then(render);
+  else if(b.id==="rlsave")saveRl31(lireRl31());
+  else if(b.id==="rladd"){const L=lireRl31();L.push({id:"m-"+Date.now().toString(36),immeuble:$("#rl-imm").value||"",logement:"",manuel:true,adresse:"",locataires:"",occupe:"oui",remis:false,transmis:false});saveRl31(L)}
+  else if(b.id==="rlcsv")exporter([["Immeuble","Logement","Loué le 31 décembre","Adresse du logement","Locataire","Remis","Transmis"],...lireRl31().filter(o=>o.occupe!=="non").flatMap(o=>(nomsLoc(o).length?nomsLoc(o):[""]).map(n=>[o.immeuble,o.logement,o.occupe||"?",o.adresse,n,o.remis?"oui":"non",o.transmis?"oui":"non"]))].map(l=>l.map(cell).join(";")).join("\r\n"),`releves-31-${annee}.csv`);
   else if(b.dataset.newc)ouvrirContact({});
   else if(b.dataset.ouvre){const e=items.find(x=>x.id===b.dataset.ouvre);if(e)ouvrir(e)}
   else if(b.dataset.deld){if(!b.dataset.sur){b.dataset.sur="1";b.textContent="Retirer ?";return}db.collection("documents").doc(b.dataset.deld).delete().catch(()=>toast("Retrait impossible."))}
@@ -1412,6 +1474,7 @@ $("#vue").addEventListener("change",ev=>{const t=ev.target;
   else if(t.id==="a-classe"){const prev=curA&&curA.classe;curA={...(curA||{classe:""}),...lireImmo()};if(prev!==curA.classe)curA.taux=CLASSES[curA.classe][2];render()}
   else if(t.id==="rdu"||t.id==="rau"){rper={du:$("#rdu").value,au:$("#rau").value};render()}
   else if(t.id==="tdu"||t.id==="tau"){taxe={du:$("#tdu").value,au:$("#tau").value};render()}});
+$("#vue").addEventListener("change",ev=>{const c=ev.target.closest("[data-ech]");if(c)cocherEcheance(c.dataset.ech,c.checked)});
 $("#vue").addEventListener("input",ev=>{if(ev.target.id==="hq"){hist.q=ev.target.value;clearTimeout(render.h);render.h=setTimeout(()=>{render();const q=$("#hq");if(q){q.focus();q.setSelectionRange(q.value.length,q.value.length)}},250);return}if(ev.target.classList.contains("fv")){majForm();return}if(ev.target.classList.contains("vv")||ev.target.classList.contains("bb")){majAnnexes();return}if(ev.target.id==="q"){filtre.q=ev.target.value;clearTimeout(render.t);render.t=setTimeout(()=>{render();const q=$("#q");if(q){q.focus();q.setSelectionRange(q.value.length,q.value.length)}},250)}});
 $("#vue").addEventListener("submit",async ev=>{if(ev.target.id!=="freg")return;ev.preventDefault();
   const r={...regl};for(const k of Object.keys(DEF)){const el=$("#r-"+k);if(el)r[k]=el.type==="checkbox"?el.checked:el.type==="number"?(parseFloat(el.value)||0):el.value.trim()}
@@ -1449,7 +1512,7 @@ async function exporter(txt,nom){const data="﻿"+txt;
   db.collection("journal").onSnapshot(s=>{journalM=s.docs.map(d=>({...d.data(),id:d.id}));if(ready&&vue()==="grandlivre")render()},()=>{});
   db.collection("recurrences").onSnapshot(s=>{recs=s.docs.map(d=>({...d.data(),id:d.id}));if(ready&&(vue()==="recurrentes"||vue()==="apercu"))render()},()=>{});
   db.collection("trajets").onSnapshot(s=>{trajets=s.docs.map(d=>({...d.data(),id:d.id}));if(ready&&vue()==="deplacements"){if($("#v-pct")){annexes["vehicule-"+annee]=lireAnnexe("vv");annexes["bureau-"+annee]=lireAnnexe("bb")}render()}},()=>{});
-  db.collection("annexes").onSnapshot(s=>{annexes={};s.docs.forEach(d=>annexes[d.id]=d.data());if(ready&&(vue()==="deplacements"||vue()==="impot")&&libre())render()},()=>{});
+  db.collection("annexes").onSnapshot(s=>{annexes={};s.docs.forEach(d=>annexes[d.id]=d.data());if(ready&&["deplacements","impot","echeances","rl31","apercu"].includes(vue())&&libre())render()},()=>{});
   db.collection("contacts").onSnapshot(s=>{contacts=s.docs.map(d=>({...d.data(),id:d.id}));if(ready&&vue()==="contacts")render()},()=>{});
   db.collection("documents").onSnapshot(s=>{pieces=s.docs.map(d=>({...d.data(),id:d.id}));if(ready&&vue()==="documents"&&!dz.etat)render()},()=>{});
   db.collection("formulaires").onSnapshot(s=>{fdocs={};s.docs.forEach(d=>fdocs[d.id]=d.data());if(ready&&vue()==="comptable"&&!document.activeElement?.classList.contains("fv"))render()},()=>{});

@@ -170,6 +170,23 @@ Categories apprises par fournisseur :
   "PAYPAL *OPENAI 4029" et "OpenAI" sont le meme fournisseur.
 - La liste des categories apprises est dans les Reglages.
 
+Releves 31 (onglet Releves 31) :
+- Un RL-31 par locataire ou sous-locataire de chaque logement loue le 31 decembre,
+  remis au locataire et transmis a Revenu Quebec au plus tard le dernier jour de
+  fevrier. Jusqu'a 5 releves sur papier ; au-dela, en ligne.
+- Les logements viennent des loyers de l'annee ; un loyer de decembre coche
+  "loue le 31 decembre". Inscrivez l'adresse complete et le nom des locataires
+  (repris l'annee suivante), puis cochez Remis et Transmis. Export CSV offert.
+- Le logiciel ne transmet rien et ne conserve pas votre NAS.
+
+Echeances fiscales (onglet Echeances) :
+- Dates des 12 prochains mois : TPS/TVQ selon la frequence des Reglages
+  (annuelle : paiement le 30 avril, declaration le 15 juin ; acomptes si la taxe
+  nette atteint 3 000 $), solde d'impot le 30 avril, declarations le 15 juin,
+  acomptes provisionnels si le solde estime depasse 1 800 $, releves 31.
+- Cochez "Fait" une fois l'obligation remplie. L'Apercu signale les echeances
+  en retard et celles des 30 prochains jours.
+
 Les deux cles restent dans config.json sur votre ordinateur : ne partagez pas ce fichier.
 Si une cle est perdue ou volee, demandez qu'on la desactive : un nouvel essai avec
 cette cle sera alors refuse.
