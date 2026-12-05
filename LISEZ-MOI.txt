@@ -198,6 +198,19 @@ Methode rapide de la TPS/TVQ (onglet TPS / TVQ) :
   du deuxieme trimestre (1er avril). Il dure au moins un an. Le logiciel ne fait
   que comparer : il calcule toujours la declaration selon la methode normale.
 
+Prets hypothecaires (onglet Immeubles, en bas) :
+- Seuls les interets sont deductibles, pas le remboursement de capital.
+- Inscrivez chaque pret (immeuble en entier) : solde, date du premier paiement
+  apres ce solde, taux (fixe composé semestriellement, ou variable), frequence et
+  paiement regulier (ou annees d'amortissement restantes). Au renouvellement,
+  ajoutez un nouveau pret et mettez la fin du terme a l'ancien.
+- Le logiciel calcule l'echeancier et reporte les interets de l'annee a la
+  ligne 8710 du T776 et du TP-128 (votre part de copropriete y est appliquee).
+- Inscrivez vos paiements a la banque dans la categorie
+  "Paiement hypothecaire (capital et interets)" : ils ne sont pas deduits.
+  Le logiciel signale un ecart avec l'echeancier ou un risque de double compte.
+- Comparez avec le releve annuel d'interets de votre preteur.
+
 Les deux cles restent dans config.json sur votre ordinateur : ne partagez pas ce fichier.
 Si une cle est perdue ou volee, demandez qu'on la desactive : un nouvel essai avec
 cette cle sera alors refuse.

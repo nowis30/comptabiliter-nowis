@@ -201,7 +201,7 @@ const MODES=["Virement Interac","Débit","Crédit","Comptant","PayPal","Chèque"
 const CATS={
   revenu:["Gestion immobilière","Commission de location","Sites web et services informatiques","Services en intelligence artificielle","Chanson personnalisée","Atelier","Marchandise (clés USB)","Autre revenu"],
   depense:["Outils d'intelligence artificielle","Logiciels et abonnements","Hébergement web et noms de domaine","Petit matériel informatique","Bien durable (immobilisation)","Publicité","Télécommunications","Frais de bureau","Matériel et fournitures","Marchandises achetées","Sous-traitance","Formation et perfectionnement","Cotisations, permis et licences","Assurances d'entreprise","Repas et représentation","Livraison et messagerie","Déplacements","Honoraires professionnels","Frais bancaires","Autre dépense"],
-  immeuble:["Taxes municipales","Taxes scolaires","Assurances","Intérêts hypothécaires","Entretien et réparations","Services publics","Frais de gestion","Autre dépense d'immeuble"]};
+  immeuble:["Taxes municipales","Taxes scolaires","Assurances","Intérêts hypothécaires","Paiement hypothécaire (capital et intérêts)","Entretien et réparations","Services publics","Frais de gestion","Autre dépense d'immeuble"]};
 /* ---------- Verrouillage des périodes ---------- */
 const verrouDe=()=>regl.verrou||"";
 const enVerrou=d=>!!(verrouDe()&&d&&String(d).slice(0,10)<=verrouDe());
@@ -308,7 +308,7 @@ function vApercu(){const t=totaux(),x=calcTaxes(annee+"-01-01",annee+"-12-31"),n
   <h3>Immeubles · ${annee} · votre part</h3>
   <div class="tiles">
    <div class="tile"><span class="small muted">Loyers encaissés</span><b>${fmt(sum(loy,e=>e.total*part(e)))}</b></div>
-   <div class="tile"><span class="small muted">Dépenses d'immeubles</span><b>${fmt(sum(di,e=>e.total*part(e)))}</b></div>
+   <div class="tile"><span class="small muted">Dépenses d'immeubles</span><b>${fmt(sum(di.filter(e=>e.categorie!==CAT_HYPO),e=>e.total*part(e))+sum([...new Set(t.tous.filter(e=>e.activite==="immeuble").map(e=>e.immeuble||"Sans immeuble"))],n=>interetsPret(n,annee)*((t.tous.find(e=>e.activite==="immeuble"&&(e.immeuble||"Sans immeuble")===n)?.part??100)/100)))}</b></div>
   </div>
   <h3>Dernières écritures</h3>
   ${lignes(items.filter(deLAnnee).sort((a,b)=>(b.date||"").localeCompare(a.date||"")).slice(0,8),{tiers:"Client / fournisseur"})}
@@ -322,8 +322,9 @@ function vDepenses(){const l=items.filter(e=>deLAnnee(e)&&e.activite==="nowis"&&
 function vImmeubles(){const l=items.filter(e=>deLAnnee(e)&&e.activite==="immeuble"),a=l.filter(compte);
   const noms=[...new Set(a.map(e=>e.immeuble||"Sans immeuble"))].sort();
   return `<section><h2>Immeubles locatifs</h2><p class="muted small">Séparé de Création Nowis : ces montants servent aux formulaires TP-128 (Québec) et T776 (fédéral). Les loyers résidentiels sont exonérés de TPS et de TVQ.</p>
-  <div class="tablebox"><table><thead><tr><th>Immeuble</th><th class="num">Votre part</th><th class="num">Loyers encaissés</th><th class="num">Dépenses</th><th class="num">Net (100 %)</th><th class="num">Net · votre part</th></tr></thead><tbody>${noms.map(n=>{const g=a.filter(e=>(e.immeuble||"Sans immeuble")===n),lo=sum(g.filter(e=>e.type==="loyer"),e=>e.total),de=sum(g.filter(e=>e.type==="depense"),e=>e.total),p=g[0]?.part??100;return `<tr><td>${esc(n)}</td><td class="num">${p} %</td><td class="num">${fmt(lo)}</td><td class="num">${fmt(de)}</td><td class="num">${fmt(lo-de)}</td><td class="num">${fmt((lo-de)*p/100)}</td></tr>`}).join("")}</tbody></table></div>
-  ${barre([["loyer","Ajouter un loyer"],["depense-immeuble","Ajouter une dépense d'immeuble"]])}${lignes(parFiltre(l),{tiers:"Locataire / fournisseur",immeuble:true})}</section>`}
+  <div class="tablebox"><table><thead><tr><th>Immeuble</th><th class="num">Votre part</th><th class="num">Loyers encaissés</th><th class="num">Dépenses</th><th class="num">Net (100 %)</th><th class="num">Net · votre part</th></tr></thead><tbody>${noms.map(n=>{const g=a.filter(e=>(e.immeuble||"Sans immeuble")===n),lo=sum(g.filter(e=>e.type==="loyer"),e=>e.total),de=depensesImm(g,n,annee).tot,p=g[0]?.part??100;return `<tr><td>${esc(n)}</td><td class="num">${p} %</td><td class="num">${fmt(lo)}</td><td class="num">${fmt(de)}</td><td class="num">${fmt(lo-de)}</td><td class="num">${fmt((lo-de)*p/100)}</td></tr>`}).join("")}</tbody></table></div>
+  ${barre([["loyer","Ajouter un loyer"],["depense-immeuble","Ajouter une dépense d'immeuble"]])}${lignes(parFiltre(l),{tiers:"Locataire / fournisseur",immeuble:true})}
+  ${sectionPrets()}</section>`}
 
 function calcTaxes(du,au){const ins=regl.dateInscription||"9999";
   const l=items.filter(e=>compte(e)&&e.activite==="nowis"&&e.date>=du&&e.date<=au);
@@ -392,8 +393,8 @@ function vRapport(){if(!rper.du||rper.du.slice(0,4)!==annee&&rper.auto)rper={du:
   <div class="tablebox"><table><tbody>${bloc("Revenus",R,t.rev)}${bloc("Dépenses",D,t.dep)}<tr class="total"><td>Bénéfice net de l'entreprise</td><td class="num">${fmt(t.rev-t.dep)}</td></tr></tbody></table></div>
   <div class="row"><button class="primary" id="csv">Exporter toutes les écritures ${annee} (CSV pour Excel)</button><button id="csvr">Exporter le rapport annuel (CSV)</button></div>
   <h3>Immeubles locatifs · ${annee}</h3><p class="muted small">Sert aux formulaires TP-128 et T776, un par immeuble.</p>
-  ${noms.map(n=>{const g=im.filter(e=>(e.immeuble||"Sans immeuble")===n),lo=sum(g.filter(e=>e.type==="loyer"),e=>e.total),de=g.filter(e=>e.type==="depense"),dt=sum(de,e=>e.total),p=g[0]?.part??100;
-   return `<div class="tablebox"><table><tbody><tr><td colspan="2"><b>${esc(n)}</b> <span class="muted small">votre part : ${p} %</span></td></tr><tr><td>Loyers bruts encaissés</td><td class="num">${fmt(lo)}</td></tr>${groupe(de,e=>e.total).map(([k,v])=>`<tr><td>${esc(k)}</td><td class="num">− ${fmt(v)}</td></tr>`).join("")}<tr class="total"><td>Revenu net de location (100 %)</td><td class="num">${fmt(lo-dt)}</td></tr><tr><td>Votre part (${p} %)</td><td class="num">${fmt((lo-dt)*p/100)}</td></tr></tbody></table></div>`}).join("")||`<p class="muted">Aucune écriture d'immeuble pour ${annee}.</p>`}
+  ${noms.map(n=>{const g=im.filter(e=>(e.immeuble||"Sans immeuble")===n),lo=sum(g.filter(e=>e.type==="loyer"),e=>e.total),dI=depensesImm(g,n,annee),dt=dI.tot,p=g[0]?.part??100;
+   return `<div class="tablebox"><table><tbody><tr><td colspan="2"><b>${esc(n)}</b> <span class="muted small">votre part : ${p} %</span></td></tr><tr><td>Loyers bruts encaissés</td><td class="num">${fmt(lo)}</td></tr>${dI.gr.map(([k,v])=>`<tr><td>${esc(k)}</td><td class="num">− ${fmt(v)}</td></tr>`).join("")}<tr class="total"><td>Revenu net de location (100 %)</td><td class="num">${fmt(lo-dt)}</td></tr><tr><td>Votre part (${p} %)</td><td class="num">${fmt((lo-dt)*p/100)}</td></tr></tbody></table></div>`}).join("")||`<p class="muted">Aucune écriture d'immeuble pour ${annee}.</p>`}
   <div id="csvout" hidden><p class="small muted">Le téléchargement n'est pas offert ici. Copiez le texte ci-dessous et collez-le dans Excel.</p><textarea id="csvtxt" rows="8" readonly></textarea></div></section>`}
 
 /* ---------- Récurrentes et rappels ---------- */
@@ -478,6 +479,50 @@ function vVerifier(){const l=items.filter(e=>e.aVerifier).sort((a,b)=>(a.date||"
   ${(()=>{const x=items.filter(e=>problemesPieces(e).some(p=>p.grave));return x.length?`<div class="note"><b>${x.length} dépense(s) dont la TPS/TVQ réclamée n'est pas bien appuyée</b> (facture non jointe ou numéros du fournisseur manquants) : voir la liste dans <a href="#taxes">TPS / TVQ</a>.</div>`:""})()}
   ${(()=>{const x=items.filter(e=>compte(e)&&estDevise(e)&&!(e.banqueCAD>0));return x.length?`<div class="note"><b>${x.length} écriture(s) en devise étrangère sans montant de la banque.</b> Elles sont converties au taux de la Banque du Canada en attendant : inscrivez le montant réellement débité ou reçu en $ CA (${x.slice(0,6).map(e=>`<a href="#" class="lien-ecr" data-id="${esc(e.id)}">${esc(e.tiers||e.description||e.date)}</a>`).join(", ")}${x.length>6?", …":""}).</div>`:""})()}
   ${l.length?`<div class="tablebox"><table><thead><tr><th>Date</th><th>Écriture</th><th>Ce qu'il faut vérifier</th><th class="num">Total</th></tr></thead><tbody>${l.map(e=>`<tr class="click" data-id="${esc(e.id)}" tabindex="0"><td style="white-space:nowrap">${esc(e.date)}</td><td>${esc(TYPES[e.type])} ${esc(e.numero||"")}<br><span class="small muted">${esc(e.tiers||"")}</span></td><td>${esc(e.aVerifier)}</td><td class="num">${fmt(e.total)}</td></tr>`).join("")}</tbody></table></div>`:`<div class="info">Tout est vérifié.</div>`}</section>`}
+/* ---------- Prêts hypothécaires : capital et intérêts ---------- */
+const CAT_HYPO="Paiement hypothécaire (capital et intérêts)";
+const FREQ_P={mensuelle:12,"deux fois par mois":24,"aux deux semaines":26,hebdomadaire:52};
+const prets=()=>(annexes.prets||{}).liste||[];
+const isoJ=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+/** Taux par paiement : taux fixe composé semestriellement (règle des prêts hypothécaires au Canada), taux variable composé à chaque paiement. */
+function tauxPeriode(p){const n=FREQ_P[p.frequence]||12,r=(+p.taux||0)/100;return p.variable?r/n:Math.pow(1+r/2,2/n)-1}
+function paiementPret(p){if(p.paiement>0)return p.paiement;const n=FREQ_P[p.frequence]||12,i=tauxPeriode(p),N=Math.round((+p.amortAns||25)*n);if(!p.solde||!N)return 0;return Math.round(i?p.solde*i/(1-Math.pow(1+i,-N)):p.solde/N)}
+/** Échéancier du prêt à partir du solde connu, paiement par paiement, jusqu'à la fin du terme ou au remboursement complet. */
+function echeancier(p){const n=FREQ_P[p.frequence]||12,i=tauxPeriode(p),pm=paiementPret(p),L=[];if(!p.solde||!pm||!p.datePremier)return L;let s=p.solde,k=0;const d0=new Date(p.datePremier+"T12:00");
+  while(s>0&&k<3000){let d;if(n===12){d=new Date(d0);d.setMonth(d0.getMonth()+k);if(d.getDate()!==d0.getDate())d.setDate(0)}else if(n===24){d=new Date(d0);d.setMonth(d0.getMonth()+Math.floor(k/2));if(k%2)d.setDate(d.getDate()+15)}else{d=new Date(d0);d.setDate(d0.getDate()+k*(n===26?14:7))}
+    const date=isoJ(d);if(p.fin&&date>p.fin)break;const int=Math.round(s*i),cap=Math.max(0,Math.min(s,pm-int));s-=cap;L.push({date,paiement:int+cap,interet:int,capital:cap,solde:s});k++;if(cap===0&&int>=pm)break}
+  return L}
+function resumePret(p,y){y=String(y);const E=echeancier(p),a=E.filter(x=>x.date.startsWith(y)),avant=E.filter(x=>x.date<y+"-01-01");
+  return{paye:sum(a,x=>x.paiement),interet:sum(a,x=>x.interet),capital:sum(a,x=>x.capital),n:a.length,soldeFin:a.length?a[a.length-1].solde:avant.length?avant[avant.length-1].solde:(p.datePremier>y+"-12-31"?p.solde:0),lignes:a}}
+/** Intérêts de l'année pour un immeuble (immeuble en entier), selon ses prêts. */
+const interetsPret=(nom,y)=>sum(prets().filter(p=>(p.immeuble||"Sans immeuble")===nom),p=>resumePret(p,y||annee).interet);
+/** Dépenses d'un immeuble pour les résultats : les paiements hypothécaires complets sont remplacés par la part d'intérêts de l'échéancier. */
+function depensesImm(g,nom,y){const de=g.filter(e=>e.type==="depense"&&e.categorie!==CAT_HYPO),gr=groupe(de,e=>e.total),it=interetsPret(nom,y);
+  if(it){const k=gr.find(x=>x[0]==="Intérêts hypothécaires");if(k)k[1]+=it;else gr.push(["Intérêts hypothécaires (selon l'échéancier)",it])}return{gr,tot:sum(de,e=>e.total)+it}}
+let pretSel="",pretEdit=null;
+function sectionPrets(){const P=prets(),noms=[...new Set([...items.filter(e=>e.activite==="immeuble"&&e.immeuble).map(e=>e.immeuble),...P.map(p=>p.immeuble)])].filter(Boolean).sort();
+  const ligne=(p,i)=>{const r=resumePret(p,annee),pay=items.filter(e=>compte(e)&&deLAnnee(e)&&e.activite==="immeuble"&&e.categorie===CAT_HYPO&&(e.immeuble||"Sans immeuble")===p.immeuble),pt=sum(pay,e=>e.total),dbl=items.some(e=>compte(e)&&deLAnnee(e)&&e.activite==="immeuble"&&e.categorie==="Intérêts hypothécaires"&&e.immeuble===p.immeuble);
+    return `<tr><td>${esc(p.immeuble)}<br><span class="small muted">${esc(p.preteur||"Prêteur")} · ${String(p.taux).replace(".",",")} % ${p.variable?"variable":"fixe"} · ${fmt(paiementPret(p))} ${esc(p.frequence)}</span></td><td class="num">${fmt(r.paye)}<br><span class="small muted">${r.n} paiement(s)</span></td><td class="num"><b>${fmt(r.interet)}</b></td><td class="num">${fmt(r.capital)}</td><td class="num">${fmt(r.soldeFin)}</td>
+     <td><button data-pvoir="${i}">${pretSel===p.id?"Masquer":"Échéancier"}</button> <button data-pmod="${i}">Modifier</button></td></tr>
+     ${pt&&Math.abs(pt-r.paye)>100*r.n+100?`<tr><td colspan="6" class="small"><div class="note">Paiements hypothécaires inscrits en ${annee} pour cet immeuble : ${fmt(pt)}, alors que l'échéancier en prévoit ${fmt(r.paye)}. Vérifiez le taux, le paiement ou la date du premier paiement.</div></td></tr>`:""}
+     ${dbl?`<tr><td colspan="6" class="small"><div class="note">Des dépenses « Intérêts hypothécaires » sont aussi inscrites pour cet immeuble en ${annee} : elles s'ajoutent aux intérêts de l'échéancier. Si ce sont vos paiements à la banque, changez leur catégorie pour « ${CAT_HYPO} » afin de ne pas compter les intérêts deux fois.</div></td></tr>`:""}
+     ${pretSel===p.id?`<tr><td colspan="6"><div class="tablebox"><table><thead><tr><th>Date</th><th class="num">Paiement</th><th class="num">Intérêts</th><th class="num">Capital</th><th class="num">Solde</th></tr></thead><tbody>${r.lignes.map(x=>`<tr><td>${x.date}</td><td class="num">${fmt(x.paiement)}</td><td class="num">${fmt(x.interet)}</td><td class="num">${fmt(x.capital)}</td><td class="num">${fmt(x.solde)}</td></tr>`).join("")||`<tr><td colspan="5" class="muted">Aucun paiement en ${annee}.</td></tr>`}</tbody></table></div></td></tr>`:""}`};
+  const e=pretEdit,f=(k,l,v,x="")=>`<label>${l}<input id="p-${k}" value="${esc(v??"")}" ${x}></label>`;
+  return `<h2>Prêts hypothécaires · ${annee}</h2><p class="muted small">Seuls les <b>intérêts</b> d'un prêt hypothécaire sont déductibles ; le remboursement de capital ne l'est pas. Inscrivez chaque prêt (immeuble en entier) : le logiciel calcule la part d'intérêts de chaque paiement et la reporte aux formulaires T776 et TP-128 (votre part de copropriété y est appliquée). Inscrivez vos paiements à la banque dans la catégorie « ${CAT_HYPO} » : ils ne sont pas déduits, ce sont les intérêts de l'échéancier qui le sont. Le relevé annuel de votre prêteur donne les intérêts exacts : comparez et ajustez au besoin.</p>
+  ${P.length?`<div class="tablebox"><table><thead><tr><th>Prêt</th><th class="num">Payé en ${annee}</th><th class="num">Intérêts (déductibles)</th><th class="num">Capital</th><th class="num">Solde au 31 déc.</th><th></th></tr></thead><tbody>${P.map(ligne).join("")}</tbody></table></div>`:`<p class="muted">Aucun prêt inscrit.</p>`}
+  ${e?`<div class="formbox"><h3>${e.id?"Modifier le prêt":"Nouveau prêt"}</h3><div class="grid">
+   <label>Immeuble<select id="p-immeuble">${noms.map(n=>`<option ${e.immeuble===n?"selected":""}>${esc(n)}</option>`).join("")}</select></label>${f("preteur","Prêteur",e.preteur)}
+   ${f("solde","Solde du prêt",e.solde?inp(e.solde):"",'class="money" inputmode="decimal"')}${f("datePremier","Date du premier paiement après ce solde",e.datePremier,'type="date"')}
+   ${f("taux","Taux d'intérêt annuel (%)",e.taux!=null?String(e.taux).replace(".",","):"",'inputmode="decimal"')}<label class="check"><input type="checkbox" id="p-variable" ${e.variable?"checked":""}> Taux variable</label>
+   <label>Fréquence des paiements<select id="p-frequence">${Object.keys(FREQ_P).map(k=>`<option ${e.frequence===k?"selected":""}>${k}</option>`).join("")}</select></label>
+   ${f("paiement","Paiement régulier (capital et intérêts, sans taxes ni assurance)",e.paiement?inp(e.paiement):"",'class="money" inputmode="decimal" placeholder="Calculé si vide"')}
+   ${f("amortAns","Années d'amortissement restantes (si le paiement est vide)",e.amortAns||"",'inputmode="decimal"')}${f("fin","Fin du terme (facultatif)",e.fin,'type="date"')}</div>
+   <p class="small muted">Au renouvellement, inscrivez un nouveau prêt avec le solde, le nouveau taux et la date du premier paiement, et mettez la fin du terme à l'ancien.</p>
+   <div class="row between"><div class="row">${e.id?`<button class="danger" id="psuppr">Supprimer ce prêt</button>`:""}</div><div class="row"><button id="pferme">Annuler</button><button class="primary" id="psave">Enregistrer le prêt</button></div></div></div>`
+  :`<div class="row"><button id="padd">Ajouter un prêt hypothécaire</button></div>`}`}
+function lirePret(){const e={...pretEdit},v=k=>$("#p-"+k)?.value.trim()||"";e.immeuble=v("immeuble");e.preteur=v("preteur");e.solde=parse(v("solde"));e.datePremier=v("datePremier");e.taux=parseFloat(v("taux").replace(",","."))||0;e.variable=$("#p-variable").checked;
+  e.frequence=v("frequence")||"mensuelle";e.paiement=parse(v("paiement"));e.amortAns=parseFloat(v("amortAns").replace(",","."))||0;e.fin=v("fin");return e}
+async function savePrets(L,msg){if(!db){toast("Enregistrement indisponible ici.");return false}const d={liste:L,maj:new Date().toISOString()};try{await db.collection("annexes").doc("prets").set(d);annexes.prets=d;toast(msg);return true}catch(e){toast("Enregistrement impossible. Réessayez.");return false}}
 /* ---------- Méthode rapide de la TPS/TVQ ---------- */
 // Entreprise de services au Québec : 3,6 % (TPS) et 6,6 % (TVQ) des ventes taxables taxes comprises, moins 1 % sur la première tranche de 30 000 $ de l'exercice.
 const RAPIDE={tps:.036,tvq:.066,credit:.01,tranche:3000000,plafond:40000000};
@@ -676,7 +721,7 @@ function immeublesAnnee(){return[...new Set(items.filter(e=>deLAnnee(e)&&compte(
 function ctxForm(type){
   if(type==="fpz")return calcTaxes(taxe.du,taxe.au);
   if(type==="ent"){const l=items.filter(e=>deLAnnee(e)&&compte(e)&&e.activite==="nowis"),d={};l.filter(estCharge).forEach(e=>{const k=CLE[e.categorie]||"autres";d[k]=(d[k]||0)+demiRepas(e,cout(e))});d.vehicule=(d.vehicule||0)+calcVeh().ded;d.dpa=(d.dpa||0)+amortAnnee(+annee);const bu=calcBur();return{rev:sum(l.filter(estRevenu),e=>e.sousTotal),d,domFed:bu.fed,domQc:bu.qc}}
-  const l=items.filter(e=>deLAnnee(e)&&compte(e)&&e.activite==="immeuble"&&(e.immeuble||"Sans immeuble")===fsel.imm),d={};l.filter(e=>e.type==="depense").forEach(e=>{const k=CLI[e.categorie]||"autres";d[k]=(d[k]||0)+e.total});return{loy:sum(l.filter(e=>e.type==="loyer"),e=>e.total),d,part:l[0]?.part??100}}
+  const l=items.filter(e=>deLAnnee(e)&&compte(e)&&e.activite==="immeuble"&&(e.immeuble||"Sans immeuble")===fsel.imm),d={};l.filter(e=>e.type==="depense"&&e.categorie!==CAT_HYPO).forEach(e=>{const k=CLI[e.categorie]||"autres";d[k]=(d[k]||0)+e.total});const it=interetsPret(fsel.imm,annee);if(it)d.interets=(d.interets||0)+it;return{loy:sum(l.filter(e=>e.type==="loyer"),e=>e.total),d,part:l[0]?.part??100}}
 function calcForm(rows,c,ov){const v={},a={};for(const r of rows){if(r.h)continue;if(r.calc)v[r.k]=r.calc(v);else{a[r.k]=r.auto?r.auto(c):0;v[r.k]=(r.k in ov)?ov[r.k]:a[r.k]}}return{v,a}}
 function defForm(){const [,,type]=FORMS[fsel.form];
   if(type==="fpz"){if(!taxe.du)taxe={du:annee+"-01-01",au:annee+"-12-31"};return{id:`fpz-${taxe.du}_${taxe.au}`,rows:ROWS_FPZ,type}}
@@ -749,7 +794,7 @@ const REGLES_N=[[/openai|chatgpt|anthropic|claude\.ai|\bomi\b|midjourney|suno|el
   [/udemy|coursera|formation|webinaire/i,"Formation et perfectionnement"],
   [/postes canada|canada post|purolator|fedex|\bups\b/i,"Livraison et messagerie"],
   [/amazon|amzn/i,"Matériel et fournitures"],[/bell|videotron|telus|fizz|rogers|koodo|virgin/i,"Télécommunications"],[/petro|shell|esso|ultramar|couche|essence|irving|stationnement/i,"Déplacements"],[/frais|forfait|service charge|interet/i,"Frais bancaires"],[/google|microsoft|adobe|canva|github|apple\.com|dropbox|zoom|notion|figma|zapier|make\.com|1password|shopify/i,"Logiciels et abonnements"],[/bureau en gros|staples/i,"Frais de bureau"],[/comptable|notaire|avocat|cpa/i,"Honoraires professionnels"],[/restaurant|resto|café|cafe|tim hortons|starbucks/i,"Repas et représentation"]];
-const REGLES_I=[[/hydro|energir|gaz/i,"Services publics"],[/assur|intact|promutuel/i,"Assurances"],[/hypoth|pret |prêt/i,"Intérêts hypothécaires"],[/scolaire|css/i,"Taxes scolaires"],[/taxe|ville|municip/i,"Taxes municipales"],[/rona|home depot|canac|reno|bmr|patrick morin|plomb|electri/i,"Entretien et réparations"]];
+const REGLES_I=[[/hydro|energir|gaz/i,"Services publics"],[/assur|intact|promutuel/i,"Assurances"],[/hypoth|pret |prêt/i,"Paiement hypothécaire (capital et intérêts)"],[/scolaire|css/i,"Taxes scolaires"],[/taxe|ville|municip/i,"Taxes municipales"],[/rona|home depot|canac|reno|bmr|patrick morin|plomb|electri/i,"Entretien et réparations"]];
 /** Catégorie de dépense de Création Nowis devinée d'après le nom du fournisseur. */
 const categorieTiers=t=>(REGLES_N.find(([re])=>re.test(t||""))||[,"Autre dépense"])[1];
 /** Vrai si une écriture du CRM avait été classée par erreur comme dépense d'immeuble (sans immeuble) et revient comme dépense de Création Nowis. */
@@ -1454,6 +1499,13 @@ $("#vue").addEventListener("click",ev=>{const t=ev.target;
   else if(b.id==="bsave2")saveAnnexe("bureau","bb");
   else if(b.id==="isave")saveAnnexe("impot","ii").then(render);
   else if(b.id==="rlsave")saveRl31(lireRl31());
+  else if(b.id==="padd"){pretEdit={id:"",immeuble:"",preteur:"",solde:0,datePremier:"",taux:"",variable:false,frequence:"mensuelle",paiement:0,amortAns:25,fin:""};render()}
+  else if(b.dataset.pmod){pretEdit={...prets()[+b.dataset.pmod]};render()}
+  else if(b.dataset.pvoir){const p=prets()[+b.dataset.pvoir];pretSel=pretSel===p.id?"":p.id;render()}
+  else if(b.id==="pferme"){pretEdit=null;render()}
+  else if(b.id==="psave"){const e=lirePret();if(!e.solde||!e.datePremier||!(e.taux>0)){toast("Inscrivez le solde, la date du premier paiement et le taux.");return}if(!paiementPret(e)){toast("Inscrivez le paiement régulier ou les années d'amortissement.");return}
+    if(!e.id)e.id="p-"+Date.now().toString(36);const L=prets().filter(x=>x.id!==e.id).concat([e]);savePrets(L,"Prêt enregistré").then(ok=>{if(ok){pretEdit=null;render()}})}
+  else if(b.id==="psuppr"){if(!b.dataset.sur){b.dataset.sur="1";b.textContent="Confirmer la suppression";return}savePrets(prets().filter(x=>x.id!==pretEdit.id),"Prêt supprimé").then(ok=>{if(ok){pretEdit=null;render()}})}
   else if(b.id==="rladd"){const L=lireRl31();L.push({id:"m-"+Date.now().toString(36),immeuble:$("#rl-imm").value||"",logement:"",manuel:true,adresse:"",locataires:"",occupe:"oui",remis:false,transmis:false});saveRl31(L)}
   else if(b.id==="rlcsv")exporter([["Immeuble","Logement","Loué le 31 décembre","Adresse du logement","Locataire","Remis","Transmis"],...lireRl31().filter(o=>o.occupe!=="non").flatMap(o=>(nomsLoc(o).length?nomsLoc(o):[""]).map(n=>[o.immeuble,o.logement,o.occupe||"?",o.adresse,n,o.remis?"oui":"non",o.transmis?"oui":"non"]))].map(l=>l.map(cell).join(";")).join("\r\n"),`releves-31-${annee}.csv`);
   else if(b.dataset.newc)ouvrirContact({});
@@ -1541,7 +1593,7 @@ async function exporter(txt,nom){const data="﻿"+txt;
   db.collection("journal").onSnapshot(s=>{journalM=s.docs.map(d=>({...d.data(),id:d.id}));if(ready&&vue()==="grandlivre")render()},()=>{});
   db.collection("recurrences").onSnapshot(s=>{recs=s.docs.map(d=>({...d.data(),id:d.id}));if(ready&&(vue()==="recurrentes"||vue()==="apercu"))render()},()=>{});
   db.collection("trajets").onSnapshot(s=>{trajets=s.docs.map(d=>({...d.data(),id:d.id}));if(ready&&vue()==="deplacements"){if($("#v-pct")){annexes["vehicule-"+annee]=lireAnnexe("vv");annexes["bureau-"+annee]=lireAnnexe("bb")}render()}},()=>{});
-  db.collection("annexes").onSnapshot(s=>{annexes={};s.docs.forEach(d=>annexes[d.id]=d.data());if(ready&&["deplacements","impot","echeances","rl31","apercu"].includes(vue())&&libre())render()},()=>{});
+  db.collection("annexes").onSnapshot(s=>{annexes={};s.docs.forEach(d=>annexes[d.id]=d.data());if(ready&&["deplacements","impot","echeances","rl31","apercu","immeubles","rapport","comptable"].includes(vue())&&libre())render()},()=>{});
   db.collection("contacts").onSnapshot(s=>{contacts=s.docs.map(d=>({...d.data(),id:d.id}));if(ready&&vue()==="contacts")render()},()=>{});
   db.collection("documents").onSnapshot(s=>{pieces=s.docs.map(d=>({...d.data(),id:d.id}));if(ready&&vue()==="documents"&&!dz.etat)render()},()=>{});
   db.collection("formulaires").onSnapshot(s=>{fdocs={};s.docs.forEach(d=>fdocs[d.id]=d.data());if(ready&&vue()==="comptable"&&!document.activeElement?.classList.contains("fv"))render()},()=>{});
