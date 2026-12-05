@@ -144,6 +144,22 @@ Pieces justificatives de la TPS/TVQ reclamee (CTI/RTI) :
 - L'onglet TPS / TVQ liste, pour la periode choisie, les depenses a completer et le
   montant de credits mal appuyes. "A verifier" le rappelle aussi.
 
+Impot et cotisations a mettre de cote (onglet Impot a prevoir) :
+- Le logiciel estime ce que vous devrez payer au printemps sur l'annee choisie :
+  impot federal et du Quebec, RRQ du travailleur autonome (les deux parts),
+  RQAP et Fonds des services de sante. Il part du revenu net d'entreprise
+  (TP-80 / T2125) et de votre part du revenu net de chaque immeuble, tels que
+  calcules par le Mode comptable (vos corrections comprises).
+- Inscrivez vos autres revenus (salaire, pension), l'impot retenu, les
+  acomptes deja verses et le montant deja mis de cote : la page affiche ce
+  qu'il reste a mettre de cote. L'Apercu le rappelle aussi.
+- La page donne votre taux marginal (combien garder sur chaque 100 $ de
+  benefice de plus) et, si votre solde depasse 1 800 $, le montant des
+  acomptes provisionnels trimestriels de l'annee suivante.
+- C'est une estimation : seuls les montants personnels de base sont comptes
+  (pas les REER, dons, frais medicaux, etc.). Les taux 2026 sont inscrits ;
+  une annee plus recente reprend les derniers taux connus jusqu'a leur mise a jour.
+
 Les deux cles restent dans config.json sur votre ordinateur : ne partagez pas ce fichier.
 Si une cle est perdue ou volee, demandez qu'on la desactive : un nouvel essai avec
 cette cle sera alors refuse.

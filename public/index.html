@@ -251,7 +251,7 @@ const part=e=>e.activite==="immeuble"?(e.part??100)/100:1;
 function toast(t){const el=$("#toast");el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,2600)}
 
 /* ---------- Navigation ---------- */
-const VUES=[["apercu","Aperçu"],["agent","Assistant"],["ventes","Ventes et factures"],["depenses","Dépenses"],["immeubles","Immeubles"],["contacts","Contacts"],["documents","Photos et courriels"],["import","Import bancaire"],["rapprochement","Rapprochement"],["taxes","TPS / TVQ"],["recurrentes","Récurrentes et rappels"],["deplacements","Kilométrage et bureau"],["rapport","Rapports"],["grandlivre","Journal et bilan"],["comptable","Mode comptable"],["verifier","À vérifier"],["historique","Historique"],["reglages","Réglages"]];
+const VUES=[["apercu","Aperçu"],["agent","Assistant"],["ventes","Ventes et factures"],["depenses","Dépenses"],["immeubles","Immeubles"],["contacts","Contacts"],["documents","Photos et courriels"],["import","Import bancaire"],["rapprochement","Rapprochement"],["taxes","TPS / TVQ"],["impot","Impôt à prévoir"],["recurrentes","Récurrentes et rappels"],["deplacements","Kilométrage et bureau"],["rapport","Rapports"],["grandlivre","Journal et bilan"],["comptable","Mode comptable"],["verifier","À vérifier"],["historique","Historique"],["reglages","Réglages"]];
 function vue(){const h=location.hash.slice(1);return VUES.some(v=>v[0]===h)?h:"apercu"}
 function nav(){const v=vue(),n=items.filter(e=>e.aVerifier).length+(regl.dateInscription?0:1);
   $("#nav").innerHTML=VUES.map(([k,t])=>`<a href="#${k}" class="${k===v?"on":""}">${t}${k==="verifier"&&n&&ready?`<span class="n">${n}</span>`:""}</a>`).join("")}
@@ -259,7 +259,7 @@ function annees(){const s=new Set(items.map(e=>(e.date||"").slice(0,4)).filter(B
   $("#annee").innerHTML=[...s].sort().reverse().map(a=>`<option ${a===annee?"selected":""}>${a}</option>`).join("")}
 function render(){nav();annees();$("#sub").textContent=`${regl.nom} · ${regl.proprietaire}`;
   if(!ready){return}
-  $("#vue").innerHTML=({apercu:vApercu,ventes:vVentes,depenses:vDepenses,immeubles:vImmeubles,taxes:vTaxes,rapport:vRapport,comptable:vComptable,grandlivre:vGrandLivre,recurrentes:vRecurrentes,deplacements:vDeplacements,agent:vAgent,import:vImport,rapprochement:vRapprochement,historique:vHistorique,contacts:vContacts,documents:vDocuments,verifier:vVerifier,reglages:vReglages})[vue()]()}
+  $("#vue").innerHTML=({apercu:vApercu,ventes:vVentes,depenses:vDepenses,immeubles:vImmeubles,taxes:vTaxes,impot:vImpot,rapport:vRapport,comptable:vComptable,grandlivre:vGrandLivre,recurrentes:vRecurrentes,deplacements:vDeplacements,agent:vAgent,import:vImport,rapprochement:vRapprochement,historique:vHistorique,contacts:vContacts,documents:vDocuments,verifier:vVerifier,reglages:vReglages})[vue()]()}
 addEventListener("hashchange",render);
 $("#annee").addEventListener("change",e=>{annee=e.target.value;taxe={du:"",au:""};render()});
 
@@ -293,6 +293,7 @@ function vApercu(){const t=totaux(),x=calcTaxes(annee+"-01-01",annee+"-12-31"),n
    <div class="tile"><span class="small muted">TPS ${x.netTPS<0?"à recevoir":"à remettre"}</span><b>${fmt(Math.abs(x.netTPS))}</b></div>
    <div class="tile"><span class="small muted">TVQ ${x.netTVQ<0?"à recevoir":"à remettre"}</span><b>${fmt(Math.abs(x.netTVQ))}</b></div>
    <div class="tile"><span class="small muted">Factures à recevoir</span><b>${fmt(t.aRecevoir)}</b></div>
+   <div class="tile"><span class="small muted"><a href="#impot">Impôt et cotisations à mettre de côté</a></span><b>${fmt(calcImpot(revenusFiscaux(),annexes["impot-"+annee]||{}).reste)}</b></div>
   </div>
   <h3>Immeubles · ${annee} · votre part</h3>
   <div class="tiles">
@@ -466,6 +467,76 @@ function vVerifier(){const l=items.filter(e=>e.aVerifier).sort((a,b)=>(a.date||"
   ${(()=>{const x=items.filter(e=>problemesPieces(e).some(p=>p.grave));return x.length?`<div class="note"><b>${x.length} dépense(s) dont la TPS/TVQ réclamée n'est pas bien appuyée</b> (facture non jointe ou numéros du fournisseur manquants) : voir la liste dans <a href="#taxes">TPS / TVQ</a>.</div>`:""})()}
   ${(()=>{const x=items.filter(e=>compte(e)&&estDevise(e)&&!(e.banqueCAD>0));return x.length?`<div class="note"><b>${x.length} écriture(s) en devise étrangère sans montant de la banque.</b> Elles sont converties au taux de la Banque du Canada en attendant : inscrivez le montant réellement débité ou reçu en $ CA (${x.slice(0,6).map(e=>`<a href="#" class="lien-ecr" data-id="${esc(e.id)}">${esc(e.tiers||e.description||e.date)}</a>`).join(", ")}${x.length>6?", …":""}).</div>`:""})()}
   ${l.length?`<div class="tablebox"><table><thead><tr><th>Date</th><th>Écriture</th><th>Ce qu'il faut vérifier</th><th class="num">Total</th></tr></thead><tbody>${l.map(e=>`<tr class="click" data-id="${esc(e.id)}" tabindex="0"><td style="white-space:nowrap">${esc(e.date)}</td><td>${esc(TYPES[e.type])} ${esc(e.numero||"")}<br><span class="small muted">${esc(e.tiers||"")}</span></td><td>${esc(e.aVerifier)}</td><td class="num">${fmt(e.total)}</td></tr>`).join("")}</tbody></table></div>`:`<div class="info">Tout est vérifié.</div>`}</section>`}
+/* ---------- Impôt et cotisations à mettre de côté ---------- */
+// Paramètres 2026 (montants en cents). Sources : ARC, Revenu Québec, Retraite Québec.
+const FISC={2026:{
+  fed:{p:[[5852300,.14],[11704500,.205],[18144000,.26],[25848200,.29],[Infinity,.33]],bpa:1645200,cr:.14,abat:.165},
+  qc:{p:[[5434500,.14],[10868000,.19],[13224500,.24],[Infinity,.2575]],bpa:1895200,cr:.14},
+  rrq:{mga:7460000,mgs:8500000,exo:350000,base:.106,sup1:.02,sup2:.08},
+  rqap:{max:10300000,auto:.00764,emp:.0043},
+  fss:{s1:1847000,s2:6149000,max1:15000,max:100000,t:.01},
+  seuilAcomptes:180000}};
+const ANS_FISC=Object.keys(FISC).map(Number).sort((a,b)=>a-b);
+function fiscDe(y){const k=ANS_FISC.filter(a=>a<=+y).pop()||ANS_FISC[0];return{P:FISC[k],an:k}}
+function progressif(rev,p){let t=0,bas=0;for(const[haut,r]of p){if(rev>bas)t+=(Math.min(rev,haut)-bas)*r;bas=haut}return t}
+// Revenus nets tels que calculés par les formulaires du Mode comptable (montants corrigés à la main compris).
+function revenusFiscaux(){const ent=f=>{const r=rowsEnt(f),{v}=calcForm(r,ctxForm("ent"),(fdocs[`ent-${annee}`]||{}).valeurs||{});return v.net||0};
+  const garde=fsel.imm,im=immeublesAnnee(),loc={fed:0,qc:0,detail:[]};
+  for(const nom of im){fsel.imm=nom;const c=ctxForm("imm"),ov=(fdocs[`imm-${annee}-${slug(nom)}`]||{}).valeurs||{},f=calcForm(rowsImm(true),c,ov).v.net||0,q=calcForm(rowsImm(false),c,ov).v.net||0;loc.fed+=f;loc.qc+=q;loc.detail.push([nom,q])}
+  fsel.imm=garde;return{entFed:ent(true),entQc:ent(false),locFed:loc.fed,locQc:loc.qc,locDetail:loc.detail}}
+function calcImpot(r,a){const{P}=fiscDe(annee),autres=a.autresRev||0,gains=Math.max(0,r.entFed);
+  // RRQ du travailleur autonome : les deux parts (employé et employeur).
+  const q=P.rrq,g1=Math.max(0,Math.min(gains,q.mga)-q.exo),rrqBase=g1*q.base,rrqSup1=g1*q.sup1,rrqSup2=Math.max(0,Math.min(gains,q.mgs)-q.mga)*q.sup2,rrq=rrqBase+rrqSup1+rrqSup2;
+  const gq=Math.min(gains,P.rqap.max),rqap=gains>=200000?gq*P.rqap.auto:0,rqapCr=gains>=200000?gq*P.rqap.emp:0;
+  // Déductions : part « employeur » du RRQ de base, tout le RRQ supplémentaire et la part employeur du RQAP. Crédit fédéral : part employé.
+  const ded=rrqBase/2+rrqSup1+rrqSup2+(rqap-rqapCr),crBase=rrqBase/2+rqapCr;
+  const impFed=Math.max(0,r.entFed+r.locFed+autres-ded),impQc=Math.max(0,r.entQc+r.locQc+autres-ded);
+  const fed=Math.max(0,progressif(impFed,P.fed.p)-P.fed.cr*(P.fed.bpa+crBase))*(1-P.fed.abat);
+  const qc=Math.max(0,progressif(impQc,P.qc.p)-P.qc.cr*P.qc.bpa);
+  const xf=Math.max(0,r.entQc+r.locQc),fss=xf<=P.fss.s1?0:xf<=P.fss.s2?Math.min(P.fss.max1,(xf-P.fss.s1)*P.fss.t):Math.min(P.fss.max,P.fss.max1+(xf-P.fss.s2)*P.fss.t);
+  const R=x=>Math.round(x),o={fed:R(fed),qc:R(qc),rrq:R(rrq),rqap:R(rqap),fss:R(fss),impFed:R(impFed),impQc:R(impQc),ded:R(ded)};
+  o.total=o.fed+o.qc+o.rrq+o.rqap+o.fss;o.paye=(a.retenuFed||0)+(a.retenuQc||0)+(a.acompteFed||0)+(a.acompteQc||0);
+  o.soldeFed=o.fed-(a.retenuFed||0)-(a.acompteFed||0);o.soldeQc=o.qc+o.rrq+o.rqap+o.fss-(a.retenuQc||0)-(a.acompteQc||0);
+  o.reste=Math.max(0,o.total-o.paye-(a.dejaCote||0));return o}
+function marginal(r,a){const b=calcImpot(r,a).total,h=calcImpot({...r,entFed:r.entFed+10000,entQc:r.entQc+10000},a).total;return(h-b)/10000}
+function vImpot(){const{an}=fiscDe(annee),a=annexes["impot-"+annee]||{},r=revenusFiscaux(),x=calcImpot(r,a),m=marginal(r,a),gain=r.entQc+r.locQc;
+  const encours=annee===String(new Date().getFullYear()),j=encours?Math.max(1,Math.round((new Date()-new Date(+annee,0,1))/864e5)):365;
+  const pr=encours&&j<350?calcImpot({entFed:r.entFed*365/j,entQc:r.entQc*365/j,locFed:r.locFed*365/j,locQc:r.locQc*365/j},a):null;
+  const L=(t,v,c="")=>`<div class="formline ${c}"><span></span><span>${t}</span><span class="v">${fmt(v)}</span></div>`,M=(k,t)=>`<label>${t}<input class="money ii" data-k="${k}" inputmode="decimal" value="${inp(a[k])}"></label>`;
+  const acQc=x.soldeQc+(a.retenuQc||0)+(a.acompteQc||0),acFed=x.soldeFed+(a.retenuFed||0)+(a.acompteFed||0),suiv=+annee+1;
+  return `<section><h2>Impôt et cotisations à mettre de côté · ${annee}</h2>
+  <p class="muted small">Comme travailleur autonome, personne ne retient d'impôt sur ce que Création Nowis vous rapporte. Cette page estime ce que vous devrez payer au printemps sur vos revenus de ${annee} : impôt fédéral et du Québec, Régime de rentes du Québec (RRQ, les deux parts), Régime québécois d'assurance parentale (RQAP) et cotisation au Fonds des services de santé (FSS). C'est une estimation pour planifier vos réserves, pas une déclaration : elle ne tient pas compte des crédits personnels autres que le montant de base (frais médicaux, dons, REER, frais de garde…), qui réduiront la facture réelle.</p>
+  ${an!==+annee?`<div class="note">Les paramètres fiscaux de ${annee} ne sont pas encore inscrits dans le logiciel : le calcul utilise ceux de ${an}.</div>`:""}
+  <div class="tiles">
+   <div class="tile"><span class="small muted">Total à prévoir pour ${annee}</span><b>${fmt(x.total)}</b></div>
+   <div class="tile"><span class="small muted">Déjà payé ou mis de côté</span><b>${fmt(x.paye+(a.dejaCote||0))}</b></div>
+   <div class="tile"><span class="small muted">Reste à mettre de côté</span><b>${fmt(x.reste)}</b></div>
+   <div class="tile"><span class="small muted">Sur chaque 100 $ de bénéfice de plus</span><b>${fmt(Math.round(m*10000))}</b></div>
+  </div>
+  <p class="small">${gain>0?`En moyenne, l'impôt et les cotisations représentent <b>${pc(x.total/Math.max(1,gain+(a.autresRev||0)))}</b> de vos revenus nets. Pour chaque nouveau 100 $ de bénéfice (revenus moins dépenses, y compris les loyers), mettez de côté environ <b>${Math.ceil(m*20)*5} $</b> dans un compte séparé : c'est votre taux marginal, arrondi au 5 $ supérieur.`:"Aucun bénéfice pour l'instant : rien à mettre de côté."}</p>
+  ${pr?`<div class="info">Au rythme actuel (${j} jours écoulés), votre année complète donnerait environ <b>${fmt(pr.total)}</b> d'impôt et de cotisations.</div>`:""}
+  <h3>Calcul</h3><div class="formbox">
+   ${L("Revenu net d'entreprise, Création Nowis (TP-80)",r.entQc)}${r.entFed!==r.entQc?L("Revenu net d'entreprise au fédéral (T2125, bureau à domicile complet)",r.entFed):""}
+   ${r.locDetail.map(([n,v])=>L("Revenu net de location · "+esc(n)+" (votre part)",v)).join("")}
+   ${a.autresRev?L("Autres revenus (emploi, pension, placements…)",a.autresRev):""}
+   ${L("Déduction pour la part employeur du RRQ et du RQAP",-x.ded)}
+   ${L("Revenu imposable estimé au Québec",x.impQc,"tot")}
+   ${L("Impôt du Québec (après le montant personnel de base)",x.qc)}
+   ${L("Impôt fédéral (après le montant personnel de base et l'abattement du Québec de 16,5 %)",x.fed)}
+   ${L("Régime de rentes du Québec, travailleur autonome (12,6 % + supplément)",x.rrq)}
+   ${L("Assurance parentale (RQAP), travailleur autonome",x.rqap)}
+   ${L("Fonds des services de santé (approximatif)",x.fss)}
+   ${L("Total de l'impôt et des cotisations",x.total,"tot")}
+   ${x.paye?L("Moins : impôt retenu et acomptes déjà versés",-x.paye):""}${a.dejaCote?L("Moins : montant déjà mis de côté",-(a.dejaCote||0)):""}
+   ${L("Reste à mettre de côté",x.reste,"tot")}</div>
+  <h3>Vos autres montants · ${annee}</h3><p class="muted small">Inscrivez ce que le logiciel ne connaît pas. Les revenus d'entreprise et de location viennent déjà de vos écritures.</p>
+  <div class="grid">${M("autresRev","Autres revenus imposables (salaire, pension…)")}${M("retenuFed","Impôt fédéral retenu à la source")}${M("retenuQc","Impôt du Québec retenu à la source")}${M("acompteFed","Acomptes provisionnels versés à l'ARC")}${M("acompteQc","Acomptes provisionnels versés à Revenu Québec")}${M("dejaCote","Montant déjà mis de côté dans votre compte d'épargne")}</div>
+  <div class="row"><button class="primary" id="isave">Enregistrer</button></div>
+  <h3>Acomptes provisionnels pour ${suiv}</h3>
+  ${acQc>FISC[an].seuilAcomptes||acFed>FISC[an].seuilAcomptes?`<p class="small">Votre solde estimé dépasse 1 800 $${acQc>FISC[an].seuilAcomptes?" au Québec":""}${acQc>FISC[an].seuilAcomptes&&acFed>FISC[an].seuilAcomptes?" et":""}${acFed>FISC[an].seuilAcomptes?" au fédéral":""} : si c'est aussi le cas l'an prochain, Revenu Québec et l'ARC vous demanderont de payer votre impôt en quatre versements, le 15 mars, le 15 juin, le 15 septembre et le 15 décembre ${suiv}. Basés sur ${annee}, ces versements seraient d'environ :</p>
+   <div class="formbox">${acQc>FISC[an].seuilAcomptes?L("À Revenu Québec, par trimestre (impôt du Québec, RRQ, RQAP et FSS)",Math.round(acQc/4)):""}${acFed>FISC[an].seuilAcomptes?L("À l'ARC, par trimestre (impôt fédéral)",Math.round(acFed/4)):""}</div>
+   <p class="muted small">Le plus simple est de payer les montants indiqués sur les rappels que les deux gouvernements vous envoient : s'ils sont payés à temps, aucun intérêt n'est exigé, même si votre impôt final est plus élevé.</p>`:`<p class="small">Votre solde estimé ne dépasse pas 1 800 $ ni au Québec ni au fédéral : aucun acompte provisionnel ne devrait être exigé. Le solde de ${annee} est payable au plus tard le 30 avril ${suiv}.</p>`}
+  <p class="muted small">Taux ${an} utilisés : fédéral 14 % à 33 %, montant de base ${fmt(FISC[an].fed.bpa)} ; Québec 14 % à 25,75 %, montant de base ${fmt(FISC[an].qc.bpa)} ; RRQ 12,6 % jusqu'à ${fmt(FISC[an].rrq.mga)} et 8 % jusqu'à ${fmt(FISC[an].rrq.mgs)} ; RQAP ${String(FISC[an].rqap.auto*100).replace(".",",")} % jusqu'à ${fmt(FISC[an].rqap.max)}. Faites confirmer le montant final par votre comptable.</p></section>`}
 function vReglages(){const f=(k,l,t="text",x="")=>`<label>${l}<input id="r-${k}" type="${t}" value="${esc(regl[k]??"")}" ${x}></label>`;
   return `<section><h2>Réglages de l'entreprise</h2><form id="freg" class="grid">${f("nom","Nom de l'entreprise")}${f("proprietaire","Propriétaire")}<span class="span2">${f("adresse","Adresse")}</span>${f("telephone","Téléphone")}${f("courriel","Courriel")}${f("noTPS","Numéro de TPS")}${f("noTVQ","Numéro de TVQ")}${f("dateInscription","Date d'inscription TPS/TVQ","date")}${f("tauxTPS","Taux de TPS (%)","number",'step="0.001"')}${f("tauxTVQ","Taux de TVQ (%)","number",'step="0.001"')}
   <label>Fréquence de déclaration<select id="r-frequence">${["annuelle","trimestrielle","mensuelle"].map(o=>`<option ${regl.frequence===o?"selected":""}>${o}</option>`).join("")}</select></label>
@@ -1280,6 +1351,7 @@ $("#vue").addEventListener("click",ev=>{const t=ev.target;
   else if(b.id==="tcsv")exporter([["Date","Départ","Destination","Raison","km"],...trajets.filter(t=>(t.date||"").startsWith(annee)).sort((a,b)=>a.date.localeCompare(b.date)).map(t=>[t.date,t.de,t.a,t.motif,String(t.km).replace(".",",")])].map(l=>l.map(cell).join(";")).join("\r\n"),`kilometrage-${annee}.csv`);
   else if(b.id==="vsave")saveAnnexe("vehicule","vv");
   else if(b.id==="bsave2")saveAnnexe("bureau","bb");
+  else if(b.id==="isave")saveAnnexe("impot","ii").then(render);
   else if(b.dataset.newc)ouvrirContact({});
   else if(b.dataset.ouvre){const e=items.find(x=>x.id===b.dataset.ouvre);if(e)ouvrir(e)}
   else if(b.dataset.deld){if(!b.dataset.sur){b.dataset.sur="1";b.textContent="Retirer ?";return}db.collection("documents").doc(b.dataset.deld).delete().catch(()=>toast("Retrait impossible."))}
@@ -1364,7 +1436,7 @@ async function exporter(txt,nom){const data="﻿"+txt;
   db.collection("journal").onSnapshot(s=>{journalM=s.docs.map(d=>({...d.data(),id:d.id}));if(ready&&vue()==="grandlivre")render()},()=>{});
   db.collection("recurrences").onSnapshot(s=>{recs=s.docs.map(d=>({...d.data(),id:d.id}));if(ready&&(vue()==="recurrentes"||vue()==="apercu"))render()},()=>{});
   db.collection("trajets").onSnapshot(s=>{trajets=s.docs.map(d=>({...d.data(),id:d.id}));if(ready&&vue()==="deplacements"){if($("#v-pct")){annexes["vehicule-"+annee]=lireAnnexe("vv");annexes["bureau-"+annee]=lireAnnexe("bb")}render()}},()=>{});
-  db.collection("annexes").onSnapshot(s=>{annexes={};s.docs.forEach(d=>annexes[d.id]=d.data());if(ready&&vue()==="deplacements"&&libre())render()},()=>{});
+  db.collection("annexes").onSnapshot(s=>{annexes={};s.docs.forEach(d=>annexes[d.id]=d.data());if(ready&&(vue()==="deplacements"||vue()==="impot")&&libre())render()},()=>{});
   db.collection("contacts").onSnapshot(s=>{contacts=s.docs.map(d=>({...d.data(),id:d.id}));if(ready&&vue()==="contacts")render()},()=>{});
   db.collection("documents").onSnapshot(s=>{pieces=s.docs.map(d=>({...d.data(),id:d.id}));if(ready&&vue()==="documents"&&!dz.etat)render()},()=>{});
   db.collection("formulaires").onSnapshot(s=>{fdocs={};s.docs.forEach(d=>fdocs[d.id]=d.data());if(ready&&vue()==="comptable"&&!document.activeElement?.classList.contains("fv"))render()},()=>{});
