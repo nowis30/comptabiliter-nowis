@@ -125,7 +125,7 @@ const MODES=["Virement Interac","Débit","Crédit","Comptant","PayPal","Chèque"
 const CATS={
   revenu:["Gestion immobilière","Commission de location","Sites web et services informatiques","Services en intelligence artificielle","Chanson personnalisée","Atelier","Marchandise (clés USB)","Autre revenu"],
   depense:["Outils d'intelligence artificielle","Logiciels et abonnements","Hébergement web et noms de domaine","Petit matériel informatique","Bien durable (immobilisation)","Publicité","Télécommunications","Frais de bureau","Matériel et fournitures","Marchandises achetées","Sous-traitance","Formation et perfectionnement","Cotisations, permis et licences","Assurances d'entreprise","Repas et représentation","Livraison et messagerie","Déplacements","Honoraires professionnels","Frais bancaires","Autre dépense"],
-  immeuble:["Taxes municipales","Taxes scolaires","Assurances","Intérêts hypothécaires","Paiement hypothécaire (capital et intérêts)","Entretien et réparations","Services publics","Frais de gestion","Autre dépense d'immeuble"]};
+  immeuble:["Taxes municipales","Taxes scolaires","Assurances","Intérêts hypothécaires","Paiement hypothécaire (capital et intérêts)","Amélioration majeure (capital, amortissable)","Entretien et réparations","Services publics","Frais de gestion","Autre dépense d'immeuble"]};
 /* ---------- Verrouillage des périodes ---------- */
 const verrouDe=()=>regl.verrou||"";
 const enVerrou=d=>!!(verrouDe()&&d&&String(d).slice(0,10)<=verrouDe());
@@ -246,9 +246,9 @@ function vDepenses(){const l=items.filter(e=>deLAnnee(e)&&e.activite==="nowis"&&
 function vImmeubles(){const l=items.filter(e=>deLAnnee(e)&&e.activite==="immeuble"),a=l.filter(compte);
   const noms=[...new Set(a.map(e=>e.immeuble||"Sans immeuble"))].sort();
   return `<section><h2>Immeubles locatifs</h2><p class="muted small">Séparé de Création Nowis : ces montants servent aux formulaires TP-128 (Québec) et T776 (fédéral). Les loyers résidentiels sont exonérés de TPS et de TVQ.</p>
-  <div class="tablebox"><table><thead><tr><th>Immeuble</th><th class="num">Votre part</th><th class="num">Loyers encaissés</th><th class="num">Dépenses</th><th class="num">Net (100 %)</th><th class="num">Net · votre part</th></tr></thead><tbody>${noms.map(n=>{const g=a.filter(e=>(e.immeuble||"Sans immeuble")===n),lo=sum(g.filter(e=>e.type==="loyer"),e=>e.total),de=depensesImm(g,n,annee).tot,p=g[0]?.part??100;return `<tr><td>${esc(n)}</td><td class="num">${p} %</td><td class="num">${fmt(lo)}</td><td class="num">${fmt(de)}</td><td class="num">${fmt(lo-de)}</td><td class="num">${fmt((lo-de)*p/100)}</td></tr>`}).join("")}</tbody></table></div>
+  <div class="tablebox"><table><thead><tr><th>Immeuble</th><th class="num">Votre part</th><th class="num">Loyers encaissés</th><th class="num">Dépenses</th><th class="num">Net (100 %)</th><th class="num">DPA · votre part</th><th class="num">Net · votre part</th></tr></thead><tbody>${noms.map(n=>{const g=a.filter(e=>(e.immeuble||"Sans immeuble")===n),lo=sum(g.filter(e=>e.type==="loyer"),e=>e.total),de=depensesImm(g,n,annee).tot,p=g[0]?.part??100,dp=dpaImmeuble(n,annee);return `<tr><td>${esc(n)}</td><td class="num">${p} %</td><td class="num">${fmt(lo)}</td><td class="num">${fmt(de)}</td><td class="num">${fmt(lo-de)}</td><td class="num">${dp?fmt(dp):""}</td><td class="num">${fmt(Math.round((lo-de)*p/100)-dp)}</td></tr>`}).join("")}</tbody></table></div>
   ${barre([["loyer","Ajouter un loyer"],["depense-immeuble","Ajouter une dépense d'immeuble"]])}${lignes(parFiltre(l),{tiers:"Locataire / fournisseur",immeuble:true})}
-  ${sectionPrets()}</section>`}
+  ${sectionPrets()}${sectionDpa()}</section>`}
 
 function calcTaxes(du,au){const ins=regl.dateInscription||"9999";
   const l=items.filter(e=>compte(e)&&e.activite==="nowis"&&e.date>=du&&e.date<=au);
@@ -421,7 +421,7 @@ function resumePret(p,y){y=String(y);const E=echeancier(p),a=E.filter(x=>x.date.
 /** Intérêts de l'année pour un immeuble (immeuble en entier), selon ses prêts. */
 const interetsPret=(nom,y)=>sum(prets().filter(p=>(p.immeuble||"Sans immeuble")===nom),p=>resumePret(p,y||annee).interet);
 /** Dépenses d'un immeuble pour les résultats : les paiements hypothécaires complets sont remplacés par la part d'intérêts de l'échéancier. */
-function depensesImm(g,nom,y){const de=g.filter(e=>e.type==="depense"&&e.categorie!==CAT_HYPO),gr=groupe(de,e=>e.total),it=interetsPret(nom,y);
+function depensesImm(g,nom,y){const de=g.filter(e=>e.type==="depense"&&e.categorie!==CAT_HYPO&&e.categorie!==CAT_AMEL),gr=groupe(de,e=>e.total),it=interetsPret(nom,y);
   if(it){const k=gr.find(x=>x[0]==="Intérêts hypothécaires");if(k)k[1]+=it;else gr.push(["Intérêts hypothécaires (selon l'échéancier)",it])}return{gr,tot:sum(de,e=>e.total)+it}}
 let pretSel="",pretEdit=null;
 function sectionPrets(){const P=prets(),noms=[...new Set([...items.filter(e=>e.activite==="immeuble"&&e.immeuble).map(e=>e.immeuble),...P.map(p=>p.immeuble)])].filter(Boolean).sort();
@@ -447,6 +447,81 @@ function sectionPrets(){const P=prets(),noms=[...new Set([...items.filter(e=>e.a
 function lirePret(){const e={...pretEdit},v=k=>$("#p-"+k)?.value.trim()||"";e.immeuble=v("immeuble");e.preteur=v("preteur");e.solde=parse(v("solde"));e.datePremier=v("datePremier");e.taux=parseFloat(v("taux").replace(",","."))||0;e.variable=$("#p-variable").checked;
   e.frequence=v("frequence")||"mensuelle";e.paiement=parse(v("paiement"));e.amortAns=parseFloat(v("amortAns").replace(",","."))||0;e.fin=v("fin");return e}
 async function savePrets(L,msg){if(!db){toast("Enregistrement indisponible ici.");return false}const d={liste:L,maj:new Date().toISOString()};try{await db.collection("annexes").doc("prets").set(d);annexes.prets=d;toast(msg);return true}catch(e){toast("Enregistrement impossible. Réessayez.");return false}}
+/* ---------- Amortissement (DPA) des immeubles ---------- */
+const CAT_AMEL="Amélioration majeure (capital, amortissable)";
+const CLASSES_I={c1:["Catégorie 1 · bâtiment acquis après 1987 · 4 %",4],c3:["Catégorie 3 · bâtiment acquis avant 1988 · 5 %",5],c6:["Catégorie 6 · bâtiment à ossature de bois (cas particuliers) · 10 %",10],autre:["Autre catégorie (taux à inscrire)",4]};
+const PREM={auto:"Selon la date d'acquisition (recommandé)",demi:"Règle de la demi-année (50 %)",plein:"Taux complet, sans demi-année (100 %)",acc:"Incitatif à l'investissement accéléré (150 %)"};
+const dpaD=()=>annexes.dpa||{},biensDpa=()=>dpaD().liste||[];
+const tauxBien=b=>b.classe==="autre"?(+b.taux||0):(CLASSES_I[b.classe]||CLASSES_I.c1)[1];
+const nomClasse=b=>b.classe==="autre"?`Taux de ${String(b.taux).replace(".",",")} %`:(CLASSES_I[b.classe]||CLASSES_I.c1)[0];
+/** Première année d'un ajout : −0,5 (demi-année), 0 (taux complet) ou +0,5 (incitatif à l'investissement accéléré), selon la date. */
+function ajustPrem(b,d){const m=b.premiere||"auto";if(m==="demi")return -.5;if(m==="plein")return 0;if(m==="acc")return .5;
+  return d<"2018-11-21"?-.5:d<"2024-01-01"?.5:d<"2025-11-04"?0:d<"2030-01-01"?.5:0}
+function partImm(nom,y){const g=items.filter(e=>e.activite==="immeuble"&&(e.immeuble||"Sans immeuble")===nom&&e.part!=null),a=g.filter(e=>(e.date||"").startsWith(String(y)));return +((a[0]||g[g.length-1])?.part??100)}
+/** Données d'un immeuble pour les formulaires de location, pour une année donnée (sans la DPA). */
+function ctxImm(nom,y){y=String(y);const l=items.filter(e=>(e.date||"").startsWith(y)&&compte(e)&&e.activite==="immeuble"&&(e.immeuble||"Sans immeuble")===nom),d={};
+  l.filter(e=>e.type==="depense"&&e.categorie!==CAT_HYPO&&e.categorie!==CAT_AMEL).forEach(e=>{const k=CLI[e.categorie]||"autres";d[k]=(d[k]||0)+e.total});
+  const it=interetsPret(nom,y);if(it)d.interets=(d.interets||0)+it;return{loy:sum(l.filter(e=>e.type==="loyer"),e=>e.total),d,part:l[0]?.part??100}}
+/** Revenu net de location avant DPA, votre part, tous immeubles confondus : la DPA ne peut ni créer ni augmenter une perte de location. */
+function netAvantDpa(y){y=String(y);const noms=[...new Set(items.filter(e=>(e.date||"").startsWith(y)&&compte(e)&&e.activite==="immeuble").map(e=>e.immeuble||"Sans immeuble"))];
+  return sum(noms,n=>calcForm(rowsImm(false),ctxImm(n,y),(fdocs[`imm-${y}-${slug(n)}`]||{}).valeurs||{}).v.netpart||0)}
+const ameliorations=(nom,y)=>items.filter(e=>compte(e)&&e.activite==="immeuble"&&e.type==="depense"&&e.categorie===CAT_AMEL&&(e.immeuble||"Sans immeuble")===nom&&(e.date||"").startsWith(String(y)));
+/** État d'un bâtiment pour l'année y (votre part) : FNACC au début, ajouts, disposition, DPA maximale, récupération ou perte finale. */
+function etatBien(b,y,memo){const acq=+String(b.dateAcq||"").slice(0,4),y0=b.fnaccAn?+b.fnaccAn:acq,vente=b.venteDate?+b.venteDate.slice(0,4):0;if(!y0||y<y0||(vente&&y>vente))return null;
+  const bat=Math.max(0,(b.prix||0)-(b.terrain||0)),taux=tauxBien(b),premier=biensDpa().find(x=>x.immeuble===b.immeuble)?.id===b.id;let S=b.fnaccAn?(b.fnacc||0):0,cout=0;
+  for(let k=y0;k<=y;k++){const pk=partImm(b.immeuble,k)/100,adds=[];
+    if(k===acq&&!(b.fnaccAn&&acq<+b.fnaccAn))adds.push([Math.round(bat*pk),b.dateAcq]);
+    if(premier)ameliorations(b.immeuble,k).forEach(e=>adds.push([Math.round(e.total*pk),e.date]));
+    const A=sum(adds,a=>a[0]),adj=Math.round(sum(adds,a=>a[0]*ajustPrem(b,a[1])));cout+=A;
+    let D=0,recap=0,perte=0,base=0,max=0;
+    if(k===vente){D=Math.min(Math.round((b.produit||0)*pk),Math.max(cout,Math.round(bat*pk)));const x=S+A-D;if(x<0)recap=-x;else perte=x}
+    else{base=Math.max(0,S+A+adj);max=Math.round(base*taux/100)}
+    if(k===y)return{b,p:pk,S,A,D,base,max,recap,perte,taux,vendu:k===vente};
+    const pris=k===vente?0:(dpaAnnee(k,memo).R.find(r=>r.b.id===b.id)?.permis||0);S=S+A-D-pris}}
+/** DPA de l'année : maximum par bâtiment, montant demandé, puis limite globale pour ne pas créer de perte de location. */
+function dpaAnnee(y,memo={}){y=+y;if(memo[y])return memo[y];memo[y]={R:[],net:0,limite:0};
+  const dem=(dpaD().demandes||{})[y]||{},R=biensDpa().map(b=>etatBien(b,y,memo)).filter(Boolean);
+  const net=netAvantDpa(y),rec=sum(R,r=>r.recap),pf=sum(R,r=>r.perte),limite=Math.max(0,net+rec-pf);
+  R.forEach(r=>{const v=dem[r.b.id];r.voulu=v==null||v===""?r.max:Math.min(r.max,Math.max(0,+v||0))});
+  const tv=sum(R,r=>r.voulu),f=tv>limite?limite/tv:1;R.forEach(r=>{r.permis=Math.floor(r.voulu*f);r.fin=r.vendu?0:r.S+r.A-r.D-r.permis});
+  return memo[y]={R,net,limite,limitee:tv>limite,voulu:tv,rec,pf}}
+const dpaImmeuble=(nom,y)=>sum(dpaAnnee(y||annee).R.filter(r=>r.b.immeuble===nom),r=>r.permis);
+let dpaEdit=null;
+function sectionDpa(){const B=biensDpa(),X=dpaAnnee(annee),dem=(dpaD().demandes||{})[annee]||{},
+  noms=[...new Set([...items.filter(e=>e.activite==="immeuble"&&e.immeuble).map(e=>e.immeuble),...B.map(b=>b.immeuble)])].filter(Boolean).sort(),
+  amSans=items.filter(e=>compte(e)&&deLAnnee(e)&&e.activite==="immeuble"&&e.categorie===CAT_AMEL&&!B.some(b=>b.immeuble===(e.immeuble||"Sans immeuble"))),
+  inactifs=B.filter(b=>!X.R.some(r=>r.b.id===b.id));
+  const ligne=r=>`<tr><td>${esc(r.b.immeuble)}<br><span class="small muted">${esc(nomClasse(r.b))} · votre part ${Math.round(r.p*100)} %</span></td><td class="num">${fmt(r.S)}</td><td class="num">${r.A?fmt(r.A):""}</td><td class="num">${r.D?fmt(r.D):""}</td><td class="num">${fmt(r.max)}</td>
+    <td class="num">${r.vendu?"—":`<input class="money" data-dpad="${esc(r.b.id)}" value="${dem[r.b.id]!=null&&dem[r.b.id]!==""?inp(dem[r.b.id]):""}" placeholder="Maximum" inputmode="decimal" style="width:110px">`}</td><td class="num"><b>${fmt(r.permis)}</b></td><td class="num">${fmt(r.fin)}</td><td><button data-dmod="${esc(r.b.id)}">Modifier</button></td></tr>
+    ${r.recap?`<tr><td colspan="9" class="small"><div class="note"><b>Récupération d'amortissement : ${fmt(r.recap)}</b>. Le prix de vente du bâtiment dépasse la FNACC : cet excédent s'ajoute à votre revenu de location de ${annee}. Faites-la calculer et déclarer par votre comptable (avec le gain en capital, s'il y a lieu).</div></td></tr>`:""}
+    ${r.perte?`<tr><td colspan="9" class="small"><div class="info"><b>Perte finale : ${fmt(r.perte)}</b>. Le bâtiment est vendu sous sa FNACC : cette perte est déductible de votre revenu de ${annee}. Faites-la confirmer par votre comptable.</div></td></tr>`:""}`;
+  const e=dpaEdit,f=(k,l,v,x="")=>`<label>${l}<input id="d-${k}" value="${esc(v??"")}" ${x}></label>`,m=x=>x?inp(x):"";
+  return `<h2>Amortissement des immeubles (DPA) · ${annee}</h2><p class="muted small">Le coût d'un bâtiment locatif ne se déduit pas d'un coup : chaque année, vous pouvez déduire une part de sa <b>fraction non amortie du coût en capital (FNACC)</b>, soit 4 % pour un bâtiment de catégorie 1. Le <b>terrain ne s'amortit pas</b>. L'année d'acquisition, la règle de la demi-année ou l'incitatif à l'investissement accéléré s'applique selon la date. La DPA est <b>facultative</b> et ne peut ni créer ni augmenter une perte de location (tous vos immeubles ensemble). Les montants sont calculés sur votre part de copropriété et reportés à la ligne 9936 des formulaires T776 et TP-128.</p>
+  ${X.R.length?`<div class="tablebox"><table><thead><tr><th>Bâtiment</th><th class="num">FNACC au 1er janv.</th><th class="num">Ajouts</th><th class="num">Vente</th><th class="num">DPA maximale</th><th class="num">Montant demandé</th><th class="num">DPA déduite</th><th class="num">FNACC au 31 déc.</th><th></th></tr></thead><tbody>${X.R.map(ligne).join("")}
+    <tr class="total"><td colspan="4">Total</td><td class="num">${fmt(sum(X.R,r=>r.max))}</td><td></td><td class="num">${fmt(sum(X.R,r=>r.permis))}</td><td class="num">${fmt(sum(X.R,r=>r.fin))}</td><td></td></tr></tbody></table></div>
+    <div class="row"><button id="dsavedem">Enregistrer les montants demandés</button><span class="small muted">Laissez vide pour demander le maximum permis; inscrivez 0 pour ne rien demander cette année.</span></div>
+    ${X.limitee?`<div class="note small">Votre revenu net de location de ${annee} avant DPA, tous immeubles confondus (votre part), est de <b>${fmt(X.net)}</b>. La DPA est donc limitée à <b>${fmt(X.limite)}</b> au lieu de ${fmt(X.voulu)}, répartie au prorata entre les bâtiments. La FNACC non utilisée reste disponible pour les années suivantes.</div>`:""}
+    <div class="info small">Réclamer la DPA réduit votre impôt maintenant, mais la DPA accumulée est généralement <b>récupérée</b> (ajoutée au revenu) à la vente si le bâtiment se vend plus cher que sa FNACC. Bien des propriétaires la réclament seulement quand leur taux d'imposition est élevé. Discutez-en avec votre comptable.</div>`:`<p class="muted">${B.length?`Aucun bâtiment à amortir en ${annee}.`:"Aucun bâtiment inscrit."}</p>`}
+  ${inactifs.length?`<p class="small muted">Autres bâtiments inscrits (acquis plus tard ou vendus) : ${inactifs.map(b=>`<button data-dmod="${esc(b.id)}">${esc(b.immeuble)}</button>`).join(" ")}</p>`:""}
+  ${amSans.length?`<div class="note small">${amSans.length} dépense(s) « ${CAT_AMEL} » de ${annee} concernent un immeuble sans bâtiment inscrit ici (${esc([...new Set(amSans.map(e=>e.immeuble||"Sans immeuble"))].join(", "))}) : elles ne sont ni déduites ni amorties. Inscrivez le bâtiment ci-dessous.</div>`:""}
+  ${e?`<div class="formbox"><h3>${e.id?"Modifier le bâtiment":"Nouveau bâtiment à amortir"}</h3><div class="grid">
+   <label>Immeuble<select id="d-immeuble">${noms.map(n=>`<option ${e.immeuble===n?"selected":""}>${esc(n)}</option>`).join("")}</select></label>
+   <label>Catégorie<select id="d-classe">${Object.entries(CLASSES_I).map(([k,[t]])=>`<option value="${k}" ${e.classe===k?"selected":""}>${t}</option>`).join("")}</select></label>
+   ${e.classe==="autre"?f("taux","Taux de la catégorie (%)",String(e.taux??"").replace(".",","),'inputmode="decimal"'):""}
+   ${f("dateAcq","Date d'acquisition",e.dateAcq,'type="date"')}
+   ${f("prix","Prix d'achat total, immeuble en entier (frais d'achat compris : notaire, droits de mutation)",m(e.prix),'class="money" inputmode="decimal"')}
+   ${f("terrain","Valeur du terrain, non amortissable (immeuble en entier)",m(e.terrain),'class="money" inputmode="decimal"')}
+   ${f("fnaccAn","Année de la FNACC connue (si vous avez déjà demandé de la DPA)",e.fnaccAn,'inputmode="numeric" placeholder="ex. 2026"')}
+   ${f("fnacc","FNACC au 1er janvier de cette année, votre part (selon votre dernière déclaration)",m(e.fnacc),'class="money" inputmode="decimal"')}
+   <label class="span2">Première année des ajouts<select id="d-premiere">${Object.entries(PREM).map(([k,t])=>`<option value="${k}" ${(e.premiere||"auto")===k?"selected":""}>${t}</option>`).join("")}</select></label>
+   ${f("venteDate","Date de vente (s'il y a lieu)",e.venteDate,'type="date"')}${f("produit","Prix de vente du bâtiment, sans le terrain (immeuble en entier)",m(e.produit),'class="money" inputmode="decimal"')}</div>
+   <p class="small muted">Pour séparer le terrain du bâtiment, on utilise souvent la proportion de l'évaluation municipale à la date d'achat (terrain ÷ valeur totale × prix payé). Si l'immeuble a été acquis avant cette année et que vous avez déjà réclamé de la DPA, inscrivez la FNACC de votre dernière déclaration (T776, section A, colonne 10) pour l'année qui suit : le calcul part de là. Les rénovations majeures qui prolongent la vie du bâtiment (toiture neuve, agrandissement) s'inscrivent comme dépenses d'immeuble dans la catégorie « ${CAT_AMEL} » : elles ne sont pas déduites d'un coup mais ajoutées à la FNACC. « Selon la date » applique la demi-année avant le 21 novembre 2018, l'incitatif accéléré (150 %) jusqu'à la fin de 2023 et à compter du 4 novembre 2025, et le taux complet entre les deux : faites confirmer par votre comptable.</p>
+   <div class="row between"><div class="row">${e.id?`<button class="danger" id="dsuppr">Supprimer ce bâtiment</button>`:""}</div><div class="row"><button id="dferme">Annuler</button><button class="primary" id="dsave">Enregistrer le bâtiment</button></div></div></div>`
+  :`<div class="row"><button id="dadd">Ajouter un bâtiment à amortir</button></div>`}`}
+function lireDpa(){const e={...dpaEdit},v=k=>$("#d-"+k)?.value.trim()||"";e.immeuble=v("immeuble");e.classe=v("classe")||"c1";e.taux=e.classe==="autre"?(parseFloat(v("taux").replace(",","."))||0):tauxBien({classe:e.classe});
+  e.dateAcq=v("dateAcq");e.prix=parse(v("prix"));e.terrain=parse(v("terrain"));e.fnaccAn=v("fnaccAn").replace(/\D/g,"");e.fnacc=parse(v("fnacc"));e.premiere=v("premiere")||"auto";e.venteDate=v("venteDate");e.produit=parse(v("produit"));return e}
+async function saveDpa(ch,msg){if(!db){toast("Enregistrement indisponible ici.");return false}const d={liste:biensDpa(),demandes:dpaD().demandes||{},...ch,maj:new Date().toISOString()};
+  try{await db.collection("annexes").doc("dpa").set(d);annexes.dpa=d;toast(msg);return true}catch(e){toast("Enregistrement impossible. Réessayez.");return false}}
 /* ---------- Méthode rapide de la TPS/TVQ ---------- */
 // Entreprise de services au Québec : 3,6 % (TPS) et 6,6 % (TVQ) des ventes taxables taxes comprises, moins 1 % sur la première tranche de 30 000 $ de l'exercice.
 const RAPIDE={tps:.036,tvq:.066,credit:.01,tranche:3000000,plafond:40000000};
@@ -635,7 +710,7 @@ function rowsEnt(fed){const n=x=>fed?x:"";return[
 function rowsImm(fed){const n=x=>fed?x:"";return[
   H("Revenus"),R("loy",n("8141"),"Loyers bruts",c=>c.loy),R("autresrev",n("8230"),"Autres revenus de location"),T("brut",n("8299"),"Total des revenus bruts de location",v=>v.loy+v.autresrev),
   H("Dépenses (immeuble en entier)"),...DI.map(([k,no,t])=>R(k,n(no),t,dep(k))),T("totdep","","Total des dépenses",v=>DI.reduce((s,[k])=>s+v[k],0)),
-  H("Résultat"),T("netav",n("9369"),"Revenu net (perte nette) avant rajustements, immeuble en entier",v=>v.brut-v.totdep),{k:"part",no:"",t:"Votre part de copropriété, en %",auto:c=>Math.round(c.part*100),pct:1},T("netpart","","Votre part du revenu net",v=>Math.round(v.netav*v.part/10000)),R("dpa",n("9936"),"Déduction pour amortissement (votre part)"),T("net",n("9946"),fed?"Revenu net (perte nette) de location":"Revenu net de location, à reporter à la ligne 136 de votre déclaration",v=>v.netpart-v.dpa)]}
+  H("Résultat"),T("netav",n("9369"),"Revenu net (perte nette) avant rajustements, immeuble en entier",v=>v.brut-v.totdep),{k:"part",no:"",t:"Votre part de copropriété, en %",auto:c=>Math.round(c.part*100),pct:1},T("netpart","","Votre part du revenu net",v=>Math.round(v.netav*v.part/10000)),R("dpa",n("9936"),"Déduction pour amortissement (votre part)",c=>c.dpa||0),T("net",n("9946"),fed?"Revenu net (perte nette) de location":"Revenu net de location, à reporter à la ligne 136 de votre déclaration",v=>v.netpart-v.dpa)]}
 const ROWS_FPZ=[H("TPS"),R("ventes","101","Ventes et autres fournitures (avant taxes)",c=>c.ventes),R("tps","103","TPS perçue ou percevable",c=>c.tps),R("a104","104","Redressements à ajouter à la TPS"),T("t105","105","Total de la TPS et des redressements (103 + 104)",v=>v.tps+v.a104),R("cti","106","Crédits de taxe sur les intrants (CTI)",c=>c.cti),R("a107","107","Redressements à ajouter aux CTI"),T("t108","108","Total des CTI et des redressements (106 + 107)",v=>v.cti+v.a107),T("t113","113","TPS nette (105 − 108)",v=>v.t105-v.t108),
   H("TVQ"),R("tvq","203","TVQ perçue ou percevable",c=>c.tvq),R("a204","204","Redressements à ajouter à la TVQ"),T("t205","205","Total de la TVQ et des redressements (203 + 204)",v=>v.tvq+v.a204),R("rti","206","Remboursements de la taxe sur les intrants (RTI)",c=>c.rti),R("a207","207","Redressements à ajouter aux RTI"),T("t208","208","Total des RTI et des redressements (206 + 207)",v=>v.rti+v.a207),T("t213","213","TVQ nette (205 − 208)",v=>v.t205-v.t208),
   H("Total"),T("total","","Total à payer à Revenu Québec, ou remboursement si négatif (113 + 213)",v=>v.t113+v.t213)];
@@ -645,7 +720,7 @@ function immeublesAnnee(){return[...new Set(items.filter(e=>deLAnnee(e)&&compte(
 function ctxForm(type){
   if(type==="fpz")return calcTaxes(taxe.du,taxe.au);
   if(type==="ent"){const l=items.filter(e=>deLAnnee(e)&&compte(e)&&e.activite==="nowis"),d={};l.filter(estCharge).forEach(e=>{const k=CLE[e.categorie]||"autres";d[k]=(d[k]||0)+demiRepas(e,cout(e))});d.vehicule=(d.vehicule||0)+calcVeh().ded;d.dpa=(d.dpa||0)+amortAnnee(+annee);const bu=calcBur();return{rev:sum(l.filter(estRevenu),e=>e.sousTotal),d,domFed:bu.fed,domQc:bu.qc}}
-  const l=items.filter(e=>deLAnnee(e)&&compte(e)&&e.activite==="immeuble"&&(e.immeuble||"Sans immeuble")===fsel.imm),d={};l.filter(e=>e.type==="depense"&&e.categorie!==CAT_HYPO).forEach(e=>{const k=CLI[e.categorie]||"autres";d[k]=(d[k]||0)+e.total});const it=interetsPret(fsel.imm,annee);if(it)d.interets=(d.interets||0)+it;return{loy:sum(l.filter(e=>e.type==="loyer"),e=>e.total),d,part:l[0]?.part??100}}
+  return{...ctxImm(fsel.imm,annee),dpa:dpaImmeuble(fsel.imm,annee)}}
 function calcForm(rows,c,ov){const v={},a={};for(const r of rows){if(r.h)continue;if(r.calc)v[r.k]=r.calc(v);else{a[r.k]=r.auto?r.auto(c):0;v[r.k]=(r.k in ov)?ov[r.k]:a[r.k]}}return{v,a}}
 function defForm(){const [,,type]=FORMS[fsel.form];
   if(type==="fpz"){if(!taxe.du)taxe={du:annee+"-01-01",au:annee+"-12-31"};return{id:`fpz-${taxe.du}_${taxe.au}`,rows:ROWS_FPZ,type}}
@@ -1423,6 +1498,14 @@ $("#vue").addEventListener("click",ev=>{const t=ev.target;
   else if(b.id==="bsave2")saveAnnexe("bureau","bb");
   else if(b.id==="isave")saveAnnexe("impot","ii").then(render);
   else if(b.id==="rlsave")saveRl31(lireRl31());
+  else if(b.id==="dadd"){dpaEdit={id:"",immeuble:"",classe:"c1",taux:4,dateAcq:"",prix:0,terrain:0,fnaccAn:"",fnacc:0,premiere:"auto",venteDate:"",produit:0};render()}
+  else if(b.dataset.dmod){const x=biensDpa().find(z=>z.id===b.dataset.dmod);if(x){dpaEdit={...x};render()}}
+  else if(b.id==="dferme"){dpaEdit=null;render()}
+  else if(b.id==="dsave"){const e=lireDpa();if(!e.immeuble||!e.dateAcq){toast("Choisissez l'immeuble et inscrivez la date d'acquisition.");return}if(!e.fnaccAn&&!(e.prix>e.terrain)){toast("Inscrivez le prix d'achat et la valeur du terrain, ou la FNACC connue.");return}
+    if(e.fnaccAn&&(+e.fnaccAn<1950||+e.fnaccAn>2100)){toast("L'année de la FNACC n'est pas valide.");return}if(!(e.taux>0)){toast("Inscrivez le taux de la catégorie.");return}
+    if(!e.id)e.id="b-"+Date.now().toString(36);saveDpa({liste:biensDpa().filter(x=>x.id!==e.id).concat([e])},"Bâtiment enregistré").then(ok=>{if(ok){dpaEdit=null;render()}})}
+  else if(b.id==="dsuppr"){if(!b.dataset.sur){b.dataset.sur="1";b.textContent="Confirmer la suppression";return}saveDpa({liste:biensDpa().filter(x=>x.id!==dpaEdit.id)},"Bâtiment supprimé").then(ok=>{if(ok){dpaEdit=null;render()}})}
+  else if(b.id==="dsavedem"){const D={...(dpaD().demandes||{})},a={};document.querySelectorAll("[data-dpad]").forEach(x=>{const v=x.value.trim();if(v!=="")a[x.dataset.dpad]=parse(v)});D[annee]=a;saveDpa({demandes:D},"Montants demandés enregistrés").then(ok=>{if(ok)render()})}
   else if(b.id==="padd"){pretEdit={id:"",immeuble:"",preteur:"",solde:0,datePremier:"",taux:"",variable:false,frequence:"mensuelle",paiement:0,amortAns:25,fin:""};render()}
   else if(b.dataset.pmod){pretEdit={...prets()[+b.dataset.pmod]};render()}
   else if(b.dataset.pvoir){const p=prets()[+b.dataset.pvoir];pretSel=pretSel===p.id?"":p.id;render()}
@@ -1476,6 +1559,7 @@ $("#vue").addEventListener("change",ev=>{const t=ev.target;
   else if(t.dataset.mv){const r=rapps.find(x=>x.id===rapSel);if(!r)return;const s2=new Set(r.coches||[]);if(t.checked)s2.add(t.dataset.mv);else s2.delete(t.dataset.mv);r.coches=[...s2];sauverRap(r);render()}
   else if(t.id==="rp-cash"){rapComptant=t.checked;render()}
   else if(t.id==="hcol"){hist.col=t.value;hist.l=null;chargerHist();render()}
+  else if(t.id==="d-classe"){dpaEdit={...dpaEdit,...lireDpa()};render()}
   else if(t.id==="a-classe"){const prev=curA&&curA.classe;curA={...(curA||{classe:""}),...lireImmo()};if(prev!==curA.classe)curA.taux=CLASSES[curA.classe][2];render()}
   else if(t.id==="rdu"||t.id==="rau"){rper={du:$("#rdu").value,au:$("#rau").value};render()}
   else if(t.id==="tdu"||t.id==="tau"){taxe={du:$("#tdu").value,au:$("#tau").value};render()}});

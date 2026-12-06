@@ -211,6 +211,21 @@ Prets hypothecaires (onglet Immeubles, en bas) :
   Le logiciel signale un ecart avec l'echeancier ou un risque de double compte.
 - Comparez avec le releve annuel d'interets de votre preteur.
 
+Amortissement des immeubles - DPA (onglet Immeubles, en bas) :
+- Inscrivez chaque batiment : prix d'achat total, valeur du terrain (non
+  amortissable) et date d'acquisition. Si vous avez deja demande de la DPA,
+  inscrivez plutot la FNACC de votre derniere declaration et son annee.
+- Categorie 1 a 4 % par defaut (5 % et 10 % offerts). L'annee d'acquisition :
+  demi-annee, taux complet ou incitatif accelere (150 %) selon la date.
+- Calcul sur votre part de copropriete, report a la ligne 9936 du T776 et
+  du TP-128, FNACC reportee d'une annee a l'autre.
+- La DPA ne peut pas creer de perte de location (tous immeubles ensemble) :
+  le logiciel la limite et la repartit au prorata.
+- Montant demande : vide = maximum, 0 = rien cette annee (la DPA est facultative).
+- Les renovations majeures se classent dans "Amelioration majeure (capital,
+  amortissable)" : elles s'ajoutent a la FNACC au lieu d'etre deduites.
+- A la vente : recuperation d'amortissement ou perte finale signalee.
+
 Les deux cles restent dans config.json sur votre ordinateur : ne partagez pas ce fichier.
 Si une cle est perdue ou volee, demandez qu'on la desactive : un nouvel essai avec
 cette cle sera alors refuse.
