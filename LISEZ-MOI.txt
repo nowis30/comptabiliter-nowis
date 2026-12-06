@@ -239,6 +239,19 @@ Trousse du comptable (onglet Trousse du comptable) :
 - "Ouvrir le sommaire a imprimer" : apercu et impression ou PDF.
 - Envoyez l'archive par un moyen sur (portail du cabinet, cle USB).
 
+Hausse de loyer - methode du TAL (onglet Hausse de loyer (TAL)) :
+- Choisissez l'annee de reference (ex. 2026) : le calcul vise les baux
+  renouveles l'annee suivante (2027).
+- Taux de base publie par le TAL chaque janvier (3,1 % pour 2026) : modifiez
+  le champ quand le nouveau taux parait.
+- Taxes municipales et scolaires et assurances : seule la hausse qui depasse
+  le taux de base s'ajoute. Travaux majeurs : 5 % par annee du cout, moins les
+  aides. Montants repris de vos ecritures, modifiables.
+- Repartition au prorata des loyers, a parts egales ou selon une part (%).
+- Pour chaque logement : nouveau loyer, hausse en % et periode ou l'avis de
+  modification doit etre recu (6 a 3 mois avant la fin d'un bail de 12 mois).
+- Estimation seulement : comparez avec l'outil officiel du TAL.
+
 Les deux cles restent dans config.json sur votre ordinateur : ne partagez pas ce fichier.
 Si une cle est perdue ou volee, demandez qu'on la desactive : un nouvel essai avec
 cette cle sera alors refuse.

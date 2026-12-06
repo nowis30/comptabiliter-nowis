@@ -185,7 +185,7 @@ const part=e=>e.activite==="immeuble"?(e.part??100)/100:1;
 function toast(t){const el=$("#toast");el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,2600)}
 
 /* ---------- Navigation ---------- */
-const VUES=[["apercu","Aperçu"],["echeances","Échéances"],["agent","Assistant"],["ventes","Ventes et factures"],["depenses","Dépenses"],["immeubles","Immeubles"],["rl31","Relevés 31"],["contacts","Contacts"],["documents","Photos et courriels"],["import","Import bancaire"],["rapprochement","Rapprochement"],["taxes","TPS / TVQ"],["impot","Impôt à prévoir"],["recurrentes","Récurrentes et rappels"],["deplacements","Kilométrage et bureau"],["rapport","Rapports"],["grandlivre","Journal et bilan"],["comptable","Mode comptable"],["trousse","Trousse du comptable"],["verifier","À vérifier"],["historique","Historique"],["reglages","Réglages"]];
+const VUES=[["apercu","Aperçu"],["echeances","Échéances"],["agent","Assistant"],["ventes","Ventes et factures"],["depenses","Dépenses"],["immeubles","Immeubles"],["rl31","Relevés 31"],["loyers","Hausse de loyer (TAL)"],["contacts","Contacts"],["documents","Photos et courriels"],["import","Import bancaire"],["rapprochement","Rapprochement"],["taxes","TPS / TVQ"],["impot","Impôt à prévoir"],["recurrentes","Récurrentes et rappels"],["deplacements","Kilométrage et bureau"],["rapport","Rapports"],["grandlivre","Journal et bilan"],["comptable","Mode comptable"],["trousse","Trousse du comptable"],["verifier","À vérifier"],["historique","Historique"],["reglages","Réglages"]];
 function vue(){const h=location.hash.slice(1);return VUES.some(v=>v[0]===h)?h:"apercu"}
 function nav(){const v=vue(),n=items.filter(e=>e.aVerifier).length+(regl.dateInscription?0:1);
   $("#nav").innerHTML=VUES.map(([k,t])=>`<a href="#${k}" class="${k===v?"on":""}">${t}${k==="verifier"&&n&&ready?`<span class="n">${n}</span>`:""}</a>`).join("")}
@@ -193,7 +193,7 @@ function annees(){const s=new Set(items.map(e=>(e.date||"").slice(0,4)).filter(B
   $("#annee").innerHTML=[...s].sort().reverse().map(a=>`<option ${a===annee?"selected":""}>${a}</option>`).join("")}
 function render(){nav();annees();$("#sub").textContent=`${regl.nom} · ${regl.proprietaire}`;
   if(!ready){return}
-  $("#vue").innerHTML=({apercu:vApercu,ventes:vVentes,depenses:vDepenses,immeubles:vImmeubles,taxes:vTaxes,impot:vImpot,echeances:vEcheances,rl31:vRl31,rapport:vRapport,comptable:vComptable,trousse:vTrousse,grandlivre:vGrandLivre,recurrentes:vRecurrentes,deplacements:vDeplacements,agent:vAgent,import:vImport,rapprochement:vRapprochement,historique:vHistorique,contacts:vContacts,documents:vDocuments,verifier:vVerifier,reglages:vReglages})[vue()]()}
+  $("#vue").innerHTML=({apercu:vApercu,ventes:vVentes,depenses:vDepenses,immeubles:vImmeubles,taxes:vTaxes,impot:vImpot,echeances:vEcheances,rl31:vRl31,loyers:vLoyers,rapport:vRapport,comptable:vComptable,trousse:vTrousse,grandlivre:vGrandLivre,recurrentes:vRecurrentes,deplacements:vDeplacements,agent:vAgent,import:vImport,rapprochement:vRapprochement,historique:vHistorique,contacts:vContacts,documents:vDocuments,verifier:vVerifier,reglages:vReglages})[vue()]()}
 addEventListener("hashchange",render);
 $("#annee").addEventListener("change",e=>{annee=e.target.value;taxe={du:"",au:""};render()});
 
@@ -674,6 +674,84 @@ function vRl31(){const L=logementsRl31(),lim=finMois(+annee+1,2),aProd=L.filter(
   <div class="row"><button class="primary" id="rlsave">Enregistrer</button><select id="rl-imm" style="width:auto">${[...new Set([...items.filter(e=>e.activite==="immeuble"&&e.immeuble).map(e=>e.immeuble)])].sort().map(n=>`<option>${esc(n)}</option>`).join("")}</select><button id="rladd">Ajouter un logement</button>${L.length?`<button id="rlcsv">Exporter la liste (CSV)</button>`:""}</div>
   <p class="muted small">Le relevé demande aussi votre numéro d'identification (NAS ou NEQ) : il n'est pas conservé ici, inscrivez-le directement sur le relevé ou dans Mon dossier.</p>
   <div id="csvout" hidden><p class="small muted">Le téléchargement n'est pas offert ici. Copiez le texte ci-dessous et collez-le dans Excel.</p><textarea id="csvtxt" rows="8" readonly></textarea></div></section>`}
+/* ---------- Augmentation de loyer (méthode du TAL) ---------- */
+// Avis donnés à compter du 1er janvier 2026 : taux de base (moyenne de l'IPC du Québec sur 3 ans), plus la part de la hausse des taxes et des assurances
+// qui dépasse ce taux, plus 5 % par année des dépenses d'immobilisation (déduction faite des aides). Le taux est publié par le TAL chaque janvier.
+const TAUX_TAL={2026:3.1};
+const CAT_TAXES=["Taxes municipales","Taxes scolaires"];
+let loyImm="";
+const tauxTalDefaut=r=>{const k=Object.keys(TAUX_TAL).map(Number).filter(a=>a<=r).sort((a,b)=>b-a)[0];return k?{t:TAUX_TAL[k],an:k,officiel:k===r}:{t:3.1,an:2026,officiel:false}};
+const depImm=(nom,y,cats)=>sum(items.filter(e=>compte(e)&&e.activite==="immeuble"&&e.type==="depense"&&(e.immeuble||"Sans immeuble")===nom&&cats.includes(e.categorie)&&(e.date||"").startsWith(String(y))),e=>e.total);
+const pctNum=v=>parseFloat(String(v??"").replace(",","."))||0;
+/** Données du calcul pour les baux renouvelés l'année suivant l'année de référence y : valeurs enregistrées, sinon tirées des écritures. */
+function donneesLoyers(y){y=String(y);const r=+y+1,sv=annexes["loyers-"+y]||{},prec=annexes["loyers-"+(+y-1)]||{},d=tauxTalDefaut(r);
+  const loyers=items.filter(e=>e.type==="loyer"&&compte(e)&&(e.date||"").startsWith(y)).sort((a,b)=>(a.date||"").localeCompare(b.date||""));
+  const dernier=id=>{const l=loyers.filter(e=>slug((e.immeuble||"")+" "+(e.tiers||""))===id);return l.length?l[l.length-1].total:0};
+  const lg=logementsRl31(y).map(o=>{const s=(sv.lg||{})[o.id]||{},p=(prec.lg||{})[o.id]||{};
+    return{id:o.id,immeuble:o.immeuble||"Sans immeuble",logement:o.logement,locataires:o.locataires||"",loyer:s.loyer??dernier(o.id),
+      fin:s.fin??(p.fin?r+p.fin.slice(4):r+"-06-30"),duree:s.duree??p.duree??"12",part:s.part??p.part??"",travaux:s.travaux??true}});
+  const noms=[...new Set(lg.map(o=>o.immeuble))].sort((a,b)=>a.localeCompare(b,"fr")),im={};
+  for(const n of noms){const s=(sv.im||{})[n]||{},tY=depImm(n,y,CAT_TAXES),aY=depImm(n,y,["Assurances"]);
+    im[n]={taxesRef:s.taxesRef??tY,taxesNouv:s.taxesNouv??(depImm(n,r,CAT_TAXES)||tY),assRef:s.assRef??aY,assNouv:s.assNouv??(depImm(n,r,["Assurances"])||aY),
+      travaux:s.travaux??depImm(n,y,[CAT_AMEL]),aides:s.aides??0,rep:s.rep||"loyer"}}
+  return{y,r,taux:sv.taux??d.t,tauxDefaut:d,lg,im,noms}}
+/** Période où l'avis de modification doit être reçu : entre 6 et 3 mois avant la fin d'un bail de 12 mois ou plus, entre 2 et 1 mois sinon. */
+function fenetreAvis(fin,duree){if(!/^\d{4}-\d\d-\d\d$/.test(fin||""))return null;const f1=new Date(fin+"T12:00");f1.setDate(f1.getDate()+1);
+  const moins=m=>{const x=new Date(f1),j=x.getDate();x.setDate(1);x.setMonth(x.getMonth()-m);x.setDate(Math.min(j,new Date(x.getFullYear(),x.getMonth()+1,0).getDate()));return x};
+  const[a,b]=String(duree)==="12"?[6,3]:[2,1],au=moins(b);au.setDate(au.getDate()-1);return{du:isoJ(moins(a)),au:isoJ(au)}}
+function calcLoyers(D,nom){const I=D.im[nom],t=(+D.taux||0)/100,L=D.lg.filter(o=>o.immeuble===nom),totL=sum(L,o=>o.loyer);
+  const exT=Math.max(0,Math.round(I.taxesNouv-I.taxesRef*(1+t))),exA=Math.max(0,Math.round(I.assNouv-I.assRef*(1+t))),cap=Math.max(0,Math.round((I.travaux-I.aides)*.05));
+  const pt=o=>I.rep==="egal"?1/L.length:I.rep==="part"?pctNum(o.part)/100:totL?o.loyer/totL:0;
+  const wc=o=>o.travaux===false?0:I.rep==="egal"?1:I.rep==="part"?pctNum(o.part):o.loyer,sw=sum(L,wc);
+  const R=L.map(o=>{const base=Math.round(o.loyer*t),tx=Math.round(exT*pt(o)/12),as=Math.round(exA*pt(o)/12),tr=sw?Math.round(cap*wc(o)/sw/12):0,aug=base+tx+as+tr;
+    return{...o,base,tx,as,tr,aug,nouv:o.loyer+aug,pct:o.loyer?aug/o.loyer*100:0,avis:fenetreAvis(o.fin,o.duree)}});
+  return{R,exT,exA,cap,t,sp:I.rep==="part"?sum(L,o=>pctNum(o.part)):100}}
+const pctFr=v=>(Math.round(v*10)/10).toLocaleString("fr-CA",{minimumFractionDigits:1,maximumFractionDigits:1})+" %";
+function etatAvis(a){if(!a)return["Inscrivez la fin du bail","warn"];const j=today();if(j>a.au)return[`Délai passé (au plus tard le ${dateFr(a.au)})`,"warn"];if(j<a.du)return[`À envoyer du ${dateFr(a.du)} au ${dateFr(a.au)}`,""];return[`À envoyer maintenant, au plus tard le ${dateFr(a.au)}`,"ok"]}
+function vLoyers(){const D=donneesLoyers(annee),N=D.noms;if(!N.includes(loyImm))loyImm=N[0]||"";
+  const intro=`<p class="muted small">Estimation selon la méthode du Tribunal administratif du logement (TAL) pour les avis de modification donnés à compter du 1er janvier 2026 : <b>taux de base</b> (moyenne de l'IPC du Québec sur trois ans), plus la partie de la hausse des <b>taxes municipales et scolaires</b> et des <b>assurances</b> qui dépasse ce taux, plus <b>5 % par année</b> du coût des travaux majeurs (déduction faite des subventions et indemnités), réparti entre les logements qui en profitent. L'entretien, l'énergie et la gestion sont compris dans le taux de base. Ce n'est pas un plafond : vous pouvez demander l'augmentation que vous jugez raisonnable, mais si le locataire refuse, c'est ce calcul que le TAL appliquera. Calcul fait sur l'immeuble en entier (votre part de copropriété n'y change rien). Vérifiez le résultat avec l'<a href="https://www.tal.gouv.qc.ca/fr/calcul-pour-l-augmentation-de-loyer" target="_blank" rel="noopener">outil officiel du TAL</a>.</p>`;
+  if(!N.length)return `<section><h2>Augmentation de loyer · baux renouvelés en ${D.r}</h2>${intro}<p class="muted">Aucun loyer inscrit en ${annee}. Inscrivez les loyers encaissés dans Immeubles (un nom de logement ou de locataire par loyer), ou ajoutez les logements dans Relevés 31.</p></section>`;
+  const I=D.im[loyImm],C=calcLoyers(D,loyImm),m=(k,v)=>`<input class="money" inputmode="decimal" data-li="${k}" value="${inp(v)}" style="max-width:140px">`,td=D.tauxDefaut;
+  const ligne=(t,ref,nouv,ex)=>`<tr><td>${t}</td><td class="num">${ref}</td><td class="num">${nouv}</td><td class="num">${fmt(ex)}</td></tr>`;
+  const tot={lo:sum(C.R,o=>o.loyer),aug:sum(C.R,o=>o.aug)};
+  return `<section><h2>Augmentation de loyer · baux renouvelés en ${D.r}</h2>${intro}
+  <div class="formbox"><label>Taux de base pour ${D.r} (%)<input id="l-taux" inputmode="decimal" value="${String(D.taux).replace(".",",")}" style="max-width:100px"></label>
+   <p class="small ${td.officiel?"muted":""}">${td.officiel?`Taux publié par le TAL pour ${D.r} : ${String(td.t).replace(".",",")} %.`:`<b>Le taux de ${D.r} n'est pas encore connu ici</b> : le TAL le publie en janvier ${D.r}. Le champ reprend celui de ${td.an} (${String(td.t).replace(".",",")} %) ; remplacez-le dès qu'il paraît.`}</p></div>
+  <div class="row">${N.map(n=>`<button data-loyimm="${esc(n)}" class="${n===loyImm?"primary":""}">${esc(n)}</button>`).join("")}</div>
+  <h3>${esc(loyImm)} · dépenses de l'immeuble en entier</h3>
+  <div class="tablebox"><table><thead><tr><th></th><th class="num">Année de référence ${D.y}</th><th class="num">${D.r}</th><th class="num">Excédent sur le taux de base</th></tr></thead><tbody>
+   ${ligne("Taxes municipales et scolaires",m("taxesRef",I.taxesRef),m("taxesNouv",I.taxesNouv),C.exT)}
+   ${ligne("Assurances (prime annuelle)",m("assRef",I.assRef),m("assNouv",I.assNouv),C.exA)}
+   <tr><td>Travaux majeurs faits en ${D.y} (réparations ou améliorations, pas l'entretien courant)</td><td class="num">${m("travaux",I.travaux)}</td><td class="num">Aides et indemnités à déduire<br>${m("aides",I.aides)}</td><td class="num">${fmt(C.cap)} / an (5 %)</td></tr></tbody></table></div>
+  <p class="small muted">Les montants viennent de vos écritures (catégories Taxes municipales, Taxes scolaires, Assurances et « ${CAT_AMEL} ») ; corrigez-les au besoin. Pour ${D.r}, inscrivez le nouveau compte de taxes et la prime renouvelée dès que vous les recevez.</p>
+  <label>Répartition entre les logements<select data-li="rep" style="width:auto"><option value="loyer" ${I.rep==="loyer"?"selected":""}>Au prorata des loyers</option><option value="egal" ${I.rep==="egal"?"selected":""}>À parts égales</option><option value="part" ${I.rep==="part"?"selected":""}>Selon une part (%) par logement, par exemple la superficie</option></select></label>
+  ${I.rep==="part"&&Math.abs(C.sp-100)>.05?`<div class="note small">Les parts inscrites totalisent ${pctFr(C.sp)} au lieu de 100 % : les logements non inscrits ici (le vôtre, un local commercial) gardent leur part.</div>`:""}
+  <div class="tablebox"><table><thead><tr><th>Logement</th><th class="num">Loyer mensuel actuel</th><th>Fin du bail</th><th>Durée</th>${I.rep==="part"?`<th class="num">Part (%)</th>`:""}<th>Profite des travaux</th><th class="num">Base</th><th class="num">Taxes</th><th class="num">Assurances</th><th class="num">Travaux</th><th class="num">Hausse</th><th class="num">Nouveau loyer</th><th>Avis de modification</th></tr></thead><tbody>
+  ${C.R.map(o=>{const[t,c]=etatAvis(o.avis);return `<tr data-lg="${esc(o.id)}"><td>${esc(o.logement)}${o.locataires?`<br><span class="small muted">${esc(nomsLoc(o).join(", "))}</span>`:""}</td>
+   <td class="num"><input class="money" inputmode="decimal" data-k="loyer" value="${inp(o.loyer)}" style="max-width:110px"></td><td><input type="date" data-k="fin" value="${esc(o.fin)}"></td>
+   <td><select data-k="duree" style="width:auto"><option value="12" ${String(o.duree)==="12"?"selected":""}>12 mois ou plus</option><option value="moins" ${String(o.duree)!=="12"?"selected":""}>Moins de 12 mois</option></select></td>
+   ${I.rep==="part"?`<td class="num"><input data-k="part" inputmode="decimal" value="${esc(String(o.part))}" style="max-width:70px"></td>`:""}
+   <td><input type="checkbox" data-k="travaux" ${o.travaux!==false?"checked":""} aria-label="Profite des travaux"></td>
+   <td class="num">${fmt(o.base)}</td><td class="num">${fmt(o.tx)}</td><td class="num">${fmt(o.as)}</td><td class="num">${fmt(o.tr)}</td><td class="num"><b>${fmt(o.aug)}</b><br><span class="small muted">${pctFr(o.pct)}</span></td><td class="num"><b>${fmt(o.nouv)}</b></td><td class="small ${c==="warn"?"":c}">${c==="warn"?`<b>${esc(t)}</b>`:esc(t)}</td></tr>`}).join("")}
+  <tr><td><b>Total par mois</b></td><td class="num">${fmt(tot.lo)}</td><td colspan="${I.rep==="part"?8:7}"></td><td class="num"><b>${fmt(tot.aug)}</b><br><span class="small muted">${pctFr(tot.lo?tot.aug/tot.lo*100:0)}</span></td><td class="num"><b>${fmt(tot.lo+tot.aug)}</b></td><td class="small muted">${fmt(tot.aug*12)} de plus par année</td></tr></tbody></table></div>
+  <div class="row"><button class="primary" id="lsave">Recalculer et enregistrer</button><button id="lreset">Reprendre les montants des écritures</button><button id="lcsv">Exporter (CSV)</button></div>
+  <h3>Après le calcul</h3><ul class="small">
+   <li>L'avis de modification est écrit, daté et signé ; il indique le nouveau loyer (ou la hausse en dollars ou en pourcentage), la durée du bail reconduit et le délai d'un mois pour refuser. Envoyez-le d'une façon qui prouve la réception : recommandé, ou remise en main propre avec signature.</li>
+   <li>Le locataire a <b>un mois</b> après la réception pour répondre ; son silence vaut acceptation. S'il refuse, vous avez <b>un mois</b> après le refus pour demander au TAL de fixer le loyer, sinon le bail est reconduit au loyer actuel.</li>
+   <li>Gardez les preuves : comptes de taxes des deux années, polices d'assurance, factures des travaux et preuves des subventions.</li>
+   <li>Logement dans un immeuble construit ou transformé en logement depuis 5 ans ou moins : si le bail le mentionne, le locataire qui refuse doit quitter à la fin du bail.</li>
+   <li>La répartition entre logements et les détails de la formule n'ont pas pu être confirmés dans le texte du règlement : comparez avec l'outil du TAL avant d'envoyer vos avis.</li></ul></section>`}
+function lireLoyers(){const D=donneesLoyers(annee),sv=annexes["loyers-"+annee]||{},im={...(sv.im||{})},lg={...(sv.lg||{})},tx=$("#l-taux");
+  const taux=tx?pctNum(tx.value):D.taux;
+  if(loyImm&&D.im[loyImm]){const o={...D.im[loyImm]};document.querySelectorAll("#vue [data-li]").forEach(x=>{o[x.dataset.li]=x.tagName==="SELECT"?x.value:parse(x.value)});im[loyImm]=o}
+  document.querySelectorAll("#vue tr[data-lg]").forEach(tr=>{const o=D.lg.find(z=>z.id===tr.dataset.lg);if(!o)return;const s={loyer:o.loyer,fin:o.fin,duree:o.duree,part:o.part,travaux:o.travaux};
+    tr.querySelectorAll("[data-k]").forEach(x=>{const k=x.dataset.k;s[k]=k==="loyer"?parse(x.value):x.type==="checkbox"?x.checked:x.value.trim()});lg[o.id]=s});
+  return{...sv,taux,im,lg}}
+/** Garde les valeurs dans la page (pour changer d'immeuble ou de répartition sans perdre la saisie), puis enregistre si demandé. */
+async function saveLoyers(d,msg){const a={...d,maj:new Date().toISOString()};annexes["loyers-"+annee]=a;if(!msg)return;if(!db){toast("Enregistrement indisponible ici.");return}
+  try{await db.collection("annexes").doc("loyers-"+annee).set(a);toast(msg)}catch(e){toast("Enregistrement impossible. Réessayez.")}}
+function csvLoyers(){const D=donneesLoyers(annee);return[["Immeuble","Logement","Locataires","Loyer actuel","Base","Taxes","Assurances","Travaux","Hausse","Nouveau loyer","Hausse (%)","Fin du bail","Avis à recevoir du","Avis à recevoir au"],
+  ...D.noms.flatMap(n=>calcLoyers(D,n).R.map(o=>[n,o.logement,nomsLoc(o).join(", "),inp(o.loyer),inp(o.base),inp(o.tx),inp(o.as),inp(o.tr),inp(o.aug),inp(o.nouv),pctFr(o.pct),o.fin,o.avis?.du||"",o.avis?.au||""]))].map(l=>l.map(cell).join(";")).join("\r\n")}
 function lireRl31(){const L=logementsRl31();document.querySelectorAll("#vue tr[data-rl]").forEach(tr=>{const o=L[+tr.dataset.rl];tr.querySelectorAll(".rl").forEach(el=>{o[el.dataset.k]=el.type==="checkbox"?el.checked:el.value.trim()})});return L}
 async function saveRl31(L){if(!db){toast("Enregistrement indisponible ici.");return}const d={logements:L.map(({loyerDec,...o})=>o),maj:new Date().toISOString()};
   try{await db.collection("annexes").doc("rl31-"+annee).set(d);annexes["rl31-"+annee]=d;toast("Relevés 31 enregistrés");render()}catch(e){toast("Enregistrement impossible. Réessayez.")}}
@@ -1600,6 +1678,10 @@ $("#vue").addEventListener("click",ev=>{const t=ev.target;
   else if(b.id==="bsave2")saveAnnexe("bureau","bb");
   else if(b.id==="isave")saveAnnexe("impot","ii").then(render);
   else if(b.id==="rlsave")saveRl31(lireRl31());
+  else if(b.dataset.loyimm){saveLoyers(lireLoyers());loyImm=b.dataset.loyimm;render()}
+  else if(b.id==="lsave")saveLoyers(lireLoyers(),"Calcul enregistré").then(render);
+  else if(b.id==="lreset"){const d=lireLoyers();d.im={...d.im};delete d.im[loyImm];saveLoyers(d,"Montants repris des écritures").then(render)}
+  else if(b.id==="lcsv"){saveLoyers(lireLoyers());exporter(csvLoyers(),`hausse-loyer-${+annee+1}.csv`)}
   else if(b.id==="trzip")telechargerTrousse();
   else if(b.id==="trvoir"){$("#trframe").srcdoc=sommaireTrousse(null,($("#tr-note")?.value||"").trim());$("#dlgt").showModal()}
   else if(b.id==="trnote"){if(!db){toast("Enregistrement indisponible ici.");return}const a={...(annexes["trousse-"+annee]||{}),note:$("#tr-note").value.trim()};db.collection("annexes").doc("trousse-"+annee).set(a).then(()=>{annexes["trousse-"+annee]=a;toast("Message enregistré")}).catch(()=>toast("Enregistrement impossible. Réessayez."))}
@@ -1668,7 +1750,7 @@ $("#vue").addEventListener("change",ev=>{const t=ev.target;
   else if(t.id==="a-classe"){const prev=curA&&curA.classe;curA={...(curA||{classe:""}),...lireImmo()};if(prev!==curA.classe)curA.taux=CLASSES[curA.classe][2];render()}
   else if(t.id==="rdu"||t.id==="rau"){rper={du:$("#rdu").value,au:$("#rau").value};render()}
   else if(t.id==="tdu"||t.id==="tau"){taxe={du:$("#tdu").value,au:$("#tau").value};render()}});
-$("#vue").addEventListener("change",ev=>{const c=ev.target.closest("[data-ech]");if(c)cocherEcheance(c.dataset.ech,c.checked)});
+$("#vue").addEventListener("change",ev=>{if(vue()==="loyers"&&ev.target.matches("[data-li=rep],tr[data-lg] input[type=checkbox],tr[data-lg] select")){saveLoyers(lireLoyers());render();return}const c=ev.target.closest("[data-ech]");if(c)cocherEcheance(c.dataset.ech,c.checked)});
 $("#vue").addEventListener("input",ev=>{if(ev.target.id==="hq"){hist.q=ev.target.value;clearTimeout(render.h);render.h=setTimeout(()=>{render();const q=$("#hq");if(q){q.focus();q.setSelectionRange(q.value.length,q.value.length)}},250);return}if(ev.target.classList.contains("fv")){majForm();return}if(ev.target.classList.contains("vv")||ev.target.classList.contains("bb")){majAnnexes();return}if(ev.target.id==="q"){filtre.q=ev.target.value;clearTimeout(render.t);render.t=setTimeout(()=>{render();const q=$("#q");if(q){q.focus();q.setSelectionRange(q.value.length,q.value.length)}},250)}});
 $("#vue").addEventListener("submit",async ev=>{if(ev.target.id!=="freg")return;ev.preventDefault();
   const r={...regl};for(const k of Object.keys(DEF)){const el=$("#r-"+k);if(el)r[k]=el.type==="checkbox"?el.checked:el.type==="number"?(parseFloat(el.value)||0):el.value.trim()}
@@ -1706,7 +1788,7 @@ async function exporter(txt,nom){const data="﻿"+txt;
   db.collection("journal").onSnapshot(s=>{journalM=s.docs.map(d=>({...d.data(),id:d.id}));if(ready&&vue()==="grandlivre")render()},()=>{});
   db.collection("recurrences").onSnapshot(s=>{recs=s.docs.map(d=>({...d.data(),id:d.id}));if(ready&&(vue()==="recurrentes"||vue()==="apercu"))render()},()=>{});
   db.collection("trajets").onSnapshot(s=>{trajets=s.docs.map(d=>({...d.data(),id:d.id}));if(ready&&vue()==="deplacements"){if($("#v-pct")){annexes["vehicule-"+annee]=lireAnnexe("vv");annexes["bureau-"+annee]=lireAnnexe("bb")}render()}},()=>{});
-  db.collection("annexes").onSnapshot(s=>{annexes={};s.docs.forEach(d=>annexes[d.id]=d.data());if(ready&&["deplacements","impot","echeances","rl31","apercu","immeubles","rapport","comptable","trousse"].includes(vue())&&libre())render()},()=>{});
+  db.collection("annexes").onSnapshot(s=>{annexes={};s.docs.forEach(d=>annexes[d.id]=d.data());if(ready&&["deplacements","impot","echeances","rl31","loyers","apercu","immeubles","rapport","comptable","trousse"].includes(vue())&&libre())render()},()=>{});
   db.collection("contacts").onSnapshot(s=>{contacts=s.docs.map(d=>({...d.data(),id:d.id}));if(ready&&vue()==="contacts")render()},()=>{});
   db.collection("documents").onSnapshot(s=>{pieces=s.docs.map(d=>({...d.data(),id:d.id}));if(ready&&vue()==="documents"&&!dz.etat)render()},()=>{});
   db.collection("formulaires").onSnapshot(s=>{fdocs={};s.docs.forEach(d=>fdocs[d.id]=d.data());if(ready&&vue()==="comptable"&&!document.activeElement?.classList.contains("fv"))render()},()=>{});
