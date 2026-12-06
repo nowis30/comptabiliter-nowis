@@ -226,6 +226,19 @@ Amortissement des immeubles - DPA (onglet Immeubles, en bas) :
   amortissable)" : elles s'ajoutent a la FNACC au lieu d'etre deduites.
 - A la vente : recuperation d'amortissement ou perte finale signalee.
 
+Trousse du comptable (onglet Trousse du comptable) :
+- Liste de controle avant l'envoi : ecritures a verifier, pieces manquantes,
+  formulaires a reviser, rapprochement de decembre, kilometrage, bureau,
+  prets, DPA, releves 31, comptes clients et stock de fin d'annee.
+- Un message pour votre comptable, repris au sommaire.
+- "Telecharger la trousse (ZIP)" : sommaire imprimable (HTML), formulaires
+  T2125, TP-80, FPZ-500, T776 et TP-128 (CSV), ecritures, etat des resultats,
+  balance de verification, grand livre, immobilisations, DPA des immeubles,
+  interets hypothecaires, releves 31, comptes clients et pieces justificatives
+  classees (avec un index).
+- "Ouvrir le sommaire a imprimer" : apercu et impression ou PDF.
+- Envoyez l'archive par un moyen sur (portail du cabinet, cle USB).
+
 Les deux cles restent dans config.json sur votre ordinateur : ne partagez pas ce fichier.
 Si une cle est perdue ou volee, demandez qu'on la desactive : un nouvel essai avec
 cette cle sera alors refuse.

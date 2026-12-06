@@ -106,6 +106,7 @@ textarea{min-height:60px;resize:vertical}
 <dialog id="dlgr"><form id="frec" method="dialog"></form></dialog>
 <dialog id="dlgj"><form id="fj" method="dialog"></form></dialog>
 <dialog id="dlgc"><form id="fc" method="dialog"></form></dialog>
+<dialog id="dlgt" style="width:min(940px,96vw)"><div class="row between"><h3 style="margin:0">Sommaire de la trousse</h3><div class="row"><button class="primary" id="trprint" type="button">Imprimer ou enregistrer en PDF</button><button id="trclose" type="button">Fermer</button></div></div><iframe id="trframe" title="Sommaire de la trousse" style="width:100%;height:74vh;border:1px solid var(--line);background:#fff;margin-top:10px"></iframe></dialog>
 <div id="toast" hidden></div>
 
 <script>(function(){
@@ -260,7 +261,7 @@ const part=e=>e.activite==="immeuble"?(e.part??100)/100:1;
 function toast(t){const el=$("#toast");el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,2600)}
 
 /* ---------- Navigation ---------- */
-const VUES=[["apercu","Aperçu"],["echeances","Échéances"],["agent","Assistant"],["ventes","Ventes et factures"],["depenses","Dépenses"],["immeubles","Immeubles"],["rl31","Relevés 31"],["contacts","Contacts"],["documents","Photos et courriels"],["import","Import bancaire"],["rapprochement","Rapprochement"],["taxes","TPS / TVQ"],["impot","Impôt à prévoir"],["recurrentes","Récurrentes et rappels"],["deplacements","Kilométrage et bureau"],["rapport","Rapports"],["grandlivre","Journal et bilan"],["comptable","Mode comptable"],["verifier","À vérifier"],["historique","Historique"],["reglages","Réglages"]];
+const VUES=[["apercu","Aperçu"],["echeances","Échéances"],["agent","Assistant"],["ventes","Ventes et factures"],["depenses","Dépenses"],["immeubles","Immeubles"],["rl31","Relevés 31"],["contacts","Contacts"],["documents","Photos et courriels"],["import","Import bancaire"],["rapprochement","Rapprochement"],["taxes","TPS / TVQ"],["impot","Impôt à prévoir"],["recurrentes","Récurrentes et rappels"],["deplacements","Kilométrage et bureau"],["rapport","Rapports"],["grandlivre","Journal et bilan"],["comptable","Mode comptable"],["trousse","Trousse du comptable"],["verifier","À vérifier"],["historique","Historique"],["reglages","Réglages"]];
 function vue(){const h=location.hash.slice(1);return VUES.some(v=>v[0]===h)?h:"apercu"}
 function nav(){const v=vue(),n=items.filter(e=>e.aVerifier).length+(regl.dateInscription?0:1);
   $("#nav").innerHTML=VUES.map(([k,t])=>`<a href="#${k}" class="${k===v?"on":""}">${t}${k==="verifier"&&n&&ready?`<span class="n">${n}</span>`:""}</a>`).join("")}
@@ -268,7 +269,7 @@ function annees(){const s=new Set(items.map(e=>(e.date||"").slice(0,4)).filter(B
   $("#annee").innerHTML=[...s].sort().reverse().map(a=>`<option ${a===annee?"selected":""}>${a}</option>`).join("")}
 function render(){nav();annees();$("#sub").textContent=`${regl.nom} · ${regl.proprietaire}`;
   if(!ready){return}
-  $("#vue").innerHTML=({apercu:vApercu,ventes:vVentes,depenses:vDepenses,immeubles:vImmeubles,taxes:vTaxes,impot:vImpot,echeances:vEcheances,rl31:vRl31,rapport:vRapport,comptable:vComptable,grandlivre:vGrandLivre,recurrentes:vRecurrentes,deplacements:vDeplacements,agent:vAgent,import:vImport,rapprochement:vRapprochement,historique:vHistorique,contacts:vContacts,documents:vDocuments,verifier:vVerifier,reglages:vReglages})[vue()]()}
+  $("#vue").innerHTML=({apercu:vApercu,ventes:vVentes,depenses:vDepenses,immeubles:vImmeubles,taxes:vTaxes,impot:vImpot,echeances:vEcheances,rl31:vRl31,rapport:vRapport,comptable:vComptable,trousse:vTrousse,grandlivre:vGrandLivre,recurrentes:vRecurrentes,deplacements:vDeplacements,agent:vAgent,import:vImport,rapprochement:vRapprochement,historique:vHistorique,contacts:vContacts,documents:vDocuments,verifier:vVerifier,reglages:vReglages})[vue()]()}
 addEventListener("hashchange",render);
 $("#annee").addEventListener("change",e=>{annee=e.target.value;taxe={du:"",au:""};render()});
 
@@ -598,6 +599,105 @@ function lireDpa(){const e={...dpaEdit},v=k=>$("#d-"+k)?.value.trim()||"";e.imme
   e.dateAcq=v("dateAcq");e.prix=parse(v("prix"));e.terrain=parse(v("terrain"));e.fnaccAn=v("fnaccAn").replace(/\D/g,"");e.fnacc=parse(v("fnacc"));e.premiere=v("premiere")||"auto";e.venteDate=v("venteDate");e.produit=parse(v("produit"));return e}
 async function saveDpa(ch,msg){if(!db){toast("Enregistrement indisponible ici.");return false}const d={liste:biensDpa(),demandes:dpaD().demandes||{},...ch,maj:new Date().toISOString()};
   try{await db.collection("annexes").doc("dpa").set(d);annexes.dpa=d;toast(msg);return true}catch(e){toast("Enregistrement impossible. Réessayez.");return false}}
+/* ---------- Trousse de fin d'année pour le comptable ---------- */
+const CRC_T=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc32(u){let c=0xFFFFFFFF;for(let i=0;i<u.length;i++)c=CRC_T[(c^u[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0}
+/** Archive ZIP sans compression (aucune dépendance) : [{nom, data: texte ou Uint8Array}]. */
+function zipper(F){const enc=new TextEncoder(),parts=[],cd=[];let off=0;const d=new Date(),dt=(d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1),dd=((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate();
+  for(const f of F){const nom=enc.encode(f.nom),data=typeof f.data==="string"?enc.encode(f.data):f.data,crc=crc32(data),h=new DataView(new ArrayBuffer(30)),c=new DataView(new ArrayBuffer(46));
+    h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint16(10,dt,true);h.setUint16(12,dd,true);h.setUint32(14,crc,true);h.setUint32(18,data.length,true);h.setUint32(22,data.length,true);h.setUint16(26,nom.length,true);
+    c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint16(12,dt,true);c.setUint16(14,dd,true);c.setUint32(16,crc,true);c.setUint32(20,data.length,true);c.setUint32(24,data.length,true);c.setUint16(28,nom.length,true);c.setUint32(42,off,true);
+    parts.push(h,nom,data);cd.push(c,nom);off+=30+nom.length+data.length}
+  const lg=sum(cd,x=>x.byteLength),e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,F.length,true);e.setUint16(10,F.length,true);e.setUint32(12,lg,true);e.setUint32(16,off,true);
+  return new Blob([...parts,...cd,e],{type:"application/zip"})}
+const csvT=L=>"﻿"+L.map(l=>l.map(cell).join(";")).join("\r\n");
+/** Valeurs d'un formulaire (montants calculés et corrections enregistrées), sans toucher à l'affichage. */
+function formSnap(form,imm){const g={form:fsel.form,imm:fsel.imm},gt={...taxe};fsel.form=form;if(imm!=null)fsel.imm=imm;if(FORMS[form][2]==="fpz")taxe={du:annee+"-01-01",au:annee+"-12-31"};
+  try{const f=defForm(),[code,titre,type]=FORMS[form],doc=fdocs[f.id]||{},{v}=calcForm(f.rows,ctxForm(type),doc.valeurs||{});return{code,titre,type,rows:f.rows,v,doc,imm:type==="imm"?fsel.imm:""}}
+  finally{fsel.form=g.form;fsel.imm=g.imm;taxe=gt}}
+const csvSnap=s=>csvT([[s.code,annee,regl.nom,s.imm],["Ligne","Libellé","Montant"],...s.rows.map(r=>r.h?["",r.h.toUpperCase(),""]:[r.no,r.t,r.pct?String(s.v[r.k]):m2(s.v[r.k])]),[],["Notes",s.doc.note||""],["Révisé",s.doc.revise?"oui":"non"]]);
+/** Liste de contrôle : ce qui reste à faire avant de remettre l'année au comptable. */
+function controlesTrousse(){const y=annee,C=[],add=(ok,t,d,lien,info)=>C.push({ok,t,d,lien,info});
+  const av=items.filter(e=>deLAnnee(e)&&e.aVerifier).length;add(!av,"Écritures à vérifier",av?`${av} écriture(s) marquée(s) « à vérifier ».`:"Aucune.","verifier");
+  add(!!regl.dateInscription,"Date d'inscription aux taxes",regl.dateInscription?`Inscrit depuis le ${regl.dateInscription}.`:"Manquante : aucun CTI ni RTI n'est calculé.","reglages");
+  const pb=items.filter(e=>deLAnnee(e)&&problemesPieces(e).some(p=>p.grave)),risque=sum(pb,e=>taxesARisque(e));
+  add(!pb.length,"Pièces justificatives",pb.length?`${pb.length} dépense(s) avec facture ou numéro de taxes manquant (${fmt(risque)} de crédits de taxe mal appuyés).`:"Toutes les dépenses avec taxes sont appuyées.","taxes");
+  const nr=[["t2125",null,`ent-${y}`,"T2125 / TP-80"],["fpz",null,`fpz-${y}-01-01_${y}-12-31`,"FPZ-500 annuel"],...immeublesAnnee().map(n=>["t776",n,`imm-${y}-${slug(n)}`,"T776 / TP-128 · "+n])].filter(x=>!(fdocs[x[2]]||{}).revise);
+  add(!nr.length,"Formulaires révisés",nr.length?`À réviser dans le Mode comptable : ${nr.map(x=>x[3]).join(", ")}.`:"Tous les formulaires sont révisés.","comptable");
+  const rd=rapps.filter(r=>r.statut==="termine"&&(r.dateReleve||"")>=y+"-12-01"&&(r.dateReleve||"")<=(+y+1)+"-01-31");
+  add(rd.length>0,"Rapprochement bancaire de décembre",rd.length?`Terminé : ${[...new Set(rd.map(r=>r.compte))].join(", ")}.`:"Aucun rapprochement terminé pour le relevé de décembre.","rapprochement");
+  const km=kmAnnee(),vh=annexes["vehicule-"+y]||{};if(km)add(+vh.kmTotal>0,"Kilométrage total du véhicule",+vh.kmTotal>0?`${km} km d'affaires sur ${vh.kmTotal} km.`:`${km} km d'affaires inscrits, mais le kilométrage total de l'année manque (lecture de l'odomètre).`,"deplacements");
+  const bu=annexe("bureau");if(sum(BUR,([k])=>bu[k]||0))add(+bu.supTotale>0,"Bureau à domicile",+bu.supTotale>0?`${Math.round(calcBur().pct*100)} % de la superficie.`:"Frais inscrits, mais superficies manquantes.","deplacements");
+  for(const n of immeublesAnnee()){const hy=items.some(e=>deLAnnee(e)&&compte(e)&&(e.immeuble||"Sans immeuble")===n&&e.categorie===CAT_HYPO);
+    if(hy&&!prets().some(p=>p.immeuble===n))add(false,"Prêt hypothécaire · "+n,"Des paiements hypothécaires sont inscrits mais le prêt n'est pas décrit : les intérêts ne sont pas déduits.","immeubles");
+    if(!biensDpa().some(b=>b.immeuble===n))add(true,"Amortissement · "+n,"Aucun bâtiment inscrit : aucune DPA n'est calculée (facultatif).","immeubles",true)}
+  const rl=logementsRl31(y).filter(o=>o.occupe!=="non");if(rl.length){const nf=rl.filter(o=>!o.remis||!o.transmis).length;add(!nf,"Relevés 31",nf?`${nf} logement(s) dont le relevé n'est pas remis ou transmis (échéance : ${finMois(+y+1,2)}).`:"Tous remis et transmis.","rl31")}
+  const ci=items.filter(e=>e.activite==="nowis"&&e.type==="facture"&&compte(e)&&e.date<=y+"-12-31"&&solde(e)>0);if(ci.length)add(true,"Comptes clients au 31 décembre",`${ci.length} facture(s) impayée(s), ${fmt(sum(ci,solde))} : vérifiez les créances douteuses avec votre comptable.`,"ventes",true);
+  const st=formSnap("t2125");if(st.v.achats>0&&!st.v.stockfin)add(true,"Stock de fin d'année",`Achats de marchandises de ${fmt(st.v.achats)} : inscrivez la valeur du stock au 31 décembre (ligne 8500) s'il en reste.`,"comptable",true);
+  return C}
+let trousseEtat="";
+function vTrousse(){const C=controlesTrousse(),bad=C.filter(c=>!c.ok),a=annexes["trousse-"+annee]||{},nbP=items.filter(e=>deLAnnee(e)&&compte(e)).reduce((s,e)=>s+(e.pieces||[]).length,0);
+  return `<section><h2>Trousse du comptable · ${annee}</h2><p class="muted small">Tout ce que votre comptable demande en fin d'année, en un seul fichier : un sommaire imprimable, les formulaires préremplis (T2125, TP-80, T776, TP-128, FPZ-500), la liste des écritures, la balance de vérification, le grand livre, les immobilisations, la DPA des immeubles, les intérêts hypothécaires, les relevés 31 et vos pièces justificatives classées.</p>
+  <h3>Avant d'envoyer</h3>${bad.length?`<div class="note small">${bad.length} point(s) à régler ou à signaler à votre comptable.</div>`:`<div class="info small">Tout est prêt.</div>`}
+  <div class="tablebox"><table><tbody>${C.map(c=>`<tr><td style="width:28px">${c.ok?(c.info?"ℹ️":"✅"):"⚠️"}</td><td><b>${esc(c.t)}</b><br><span class="small muted">${esc(c.d)}</span></td><td><a href="#${c.lien}">Ouvrir</a></td></tr>`).join("")}</tbody></table></div>
+  <label>Message pour votre comptable (inclus au sommaire)<textarea id="tr-note" rows="4" placeholder="Ex. : changement d'adresse, nouvel immeuble, vente prévue, questions…">${esc(a.note||"")}</textarea></label>
+  <label class="check"><input type="checkbox" id="tr-pieces" checked> Inclure les pièces justificatives (${nbP} fichier(s))</label>
+  <div class="row"><button class="primary" id="trzip" ${trousseEtat?"disabled":""}>${trousseEtat||"Télécharger la trousse (ZIP)"}</button><button id="trvoir">Ouvrir le sommaire à imprimer</button><button id="trnote">Enregistrer le message</button></div>
+  ${a.envoi?`<p class="small muted">Dernière trousse préparée le ${dateFr(a.envoi.slice(0,10))}.</p>`:""}
+  <p class="small muted">Les montants viennent de vos écritures et des corrections enregistrées dans le Mode comptable. Le logiciel ne transmet rien : envoyez l'archive à votre comptable par un moyen sûr (portail de son cabinet, clé USB), pas par un courriel non chiffré si elle contient des pièces.</p></section>`}
+function sommaireTrousse(F,note){const C=controlesTrousse(),y=annee,e=formSnap("t2125"),q=formSnap("tp80"),tx=formSnap("fpz"),im=immeublesAnnee().map(n=>[formSnap("t776",n),formSnap("tp128",n)]),
+  ip=calcImpot(revenusFiscaux(),annexes["impot-"+y]||{}),vh=calcVeh(),bu=calcBur(),X=dpaAnnee(y),P=prets(),rl=logementsRl31(y).filter(o=>o.occupe!=="non"),
+  T=(h,rows,num=true)=>`<table><thead><tr>${h.map((x,i)=>`<th${i&&num?' class="n"':""}>${x}</th>`).join("")}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map((x,i)=>`<td${i&&num?' class="n"':""}>${x}</td>`).join("")}</tr>`).join("")}</tbody></table>`,
+  L=(s,k)=>[`${s.rows.find(r=>r.k===k)?.t||k}`,fmt(s.v[k])],cats=groupe(items.filter(x=>deLAnnee(x)&&compte(x)&&x.activite==="nowis"&&estCharge(x)),cout);
+  return `<!DOCTYPE html><html lang="fr-CA"><head><meta charset="utf-8"><title>Trousse ${y} · ${esc(regl.nom)}</title><style>
+body{font:13px/1.45 system-ui,Segoe UI,sans-serif;color:#111;max-width:860px;margin:24px auto;padding:0 18px}h1{font-size:22px;margin:0}h2{font-size:16px;border-bottom:2px solid #333;padding-bottom:3px;margin-top:26px;page-break-after:avoid}
+table{border-collapse:collapse;width:100%;margin:6px 0}td,th{border-bottom:1px solid #ccc;padding:4px 6px;text-align:left;vertical-align:top}th{background:#f2f2f2}.n{text-align:right;white-space:nowrap}.m{color:#555;font-size:12px}.ok{color:#176b2c}.ko{color:#a33}tr{page-break-inside:avoid}@media print{body{margin:0}}</style></head><body>
+<h1>Trousse de fin d'année ${y}</h1><p>${esc(regl.nom)} · ${esc(regl.proprietaire||"")}<br><span class="m">Préparée le ${dateFr(today())} avec Comptabilité Nowis. Montants en dollars canadiens.</span></p>
+${note?`<h2>Message au comptable</h2><p>${esc(note).replace(/\n/g,"<br>")}</p>`:""}
+<h2>État de préparation</h2>${T(["Point","État"],C.map(c=>[`<b>${esc(c.t)}</b>`,`<span class="${c.ok?"ok":"ko"}">${c.ok?(c.info?"Note":"Prêt"):"À régler"}</span> · <span class="m">${esc(c.d)}</span>`]),false)}
+<h2>Création Nowis · travailleur autonome (T2125 / TP-80)</h2>${T(["Poste","Montant"],[L(e,"brut"),L(e,"cmv"),L(e,"totdep"),L(e,"netav"),["Frais de bureau à domicile (fédéral / Québec)",`${fmt(e.v.domicile)} / ${fmt(q.v.domicile)}`],[`<b>Revenu net (fédéral / Québec)</b>`,`<b>${fmt(e.v.net)} / ${fmt(q.v.net)}</b>`]])}
+<p class="m">Dépenses par catégorie (part d'affaires, hors amortissement) :</p>${T(["Catégorie","Montant"],cats.map(([k,v])=>[esc(k),fmt(v)]))}
+${e.doc.note?`<p class="m">Note du formulaire : ${esc(e.doc.note)}</p>`:""}
+<h2>TPS et TVQ de l'année (FPZ-500)</h2>${T(["Ligne","Montant"],[["101 Ventes",fmt(tx.v.ventes)],["103 TPS perçue",fmt(tx.v.tps)],["106 CTI",fmt(tx.v.cti)],["113 TPS nette",fmt(tx.v.t113)],["203 TVQ perçue",fmt(tx.v.tvq)],["206 RTI",fmt(tx.v.rti)],["213 TVQ nette",fmt(tx.v.t213)],["<b>Total à payer (remboursement si négatif)</b>",`<b>${fmt(tx.v.total)}</b>`]])}
+<p class="m">Inscription aux taxes : ${esc(regl.dateInscription||"non inscrite")}${regl.methodeRapide?" · méthode rapide choisie":""}.</p>
+${vh.km||bu.tot?`<h2>Véhicule et bureau à domicile</h2>${T(["Poste","Montant"],[...(vh.km?[["Kilométrage d'affaires / total",`${vh.km} / ${vh.kt||"?"} km (${Math.round(vh.pct*100)} %)`],["Frais du véhicule (total)",fmt(vh.tot)],["Part déductible",fmt(vh.ded)]]:[]),...(bu.tot?[["Frais du logement (total)",fmt(bu.tot)],["Proportion du bureau",Math.round(bu.pct*100)+" %"],["Déduction fédérale / Québec",`${fmt(bu.fed)} / ${fmt(bu.qc)}`]]:[])])}`:""}
+${immos.length?`<h2>Biens durables de l'entreprise (DPA)</h2>${T(["Bien","Acquis","Coût","DPA "+y,"Valeur nette"],immos.map(a=>{const p=amortParAn(a),cum=sum(Object.entries(p).filter(([k])=>+k<=+y),z=>z[1]);return[esc(a.nom),esc(a.dateAcq),fmt(a.cout),fmt(p[y]||0),fmt((a.cout||0)-cum)]}))}`:""}
+${im.length?`<h2>Immeubles locatifs (T776 / TP-128)</h2>${T(["Immeuble","Part","Loyers","Dépenses (100 %)","Net avant DPA (votre part)","DPA","Revenu net (votre part)"],im.map(([f])=>[esc(f.imm),f.v.part+" %",fmt(f.v.brut),fmt(f.v.totdep),fmt(f.v.netpart),fmt(f.v.dpa),`<b>${fmt(f.v.net)}</b>`]))}
+${im.filter(([f])=>f.doc.note).map(([f])=>`<p class="m">${esc(f.imm)} : ${esc(f.doc.note)}</p>`).join("")}`:""}
+${P.length?`<h2>Prêts hypothécaires · intérêts ${y}</h2>${T(["Immeuble · prêteur","Taux","Payé","Intérêts","Capital","Solde au 31 déc."],P.map(p=>{const r=resumePret(p,y);return[`${esc(p.immeuble)} · ${esc(p.preteur||"")}`,String(p.taux).replace(".",",")+" %",fmt(r.paye),fmt(r.interet),fmt(r.capital),fmt(r.soldeFin)]}))}<p class="m">Intérêts calculés selon l'échéancier : à comparer avec le relevé annuel du prêteur.</p>`:""}
+${X.R.length?`<h2>Amortissement des immeubles (DPA)</h2>${T(["Bâtiment","Taux","FNACC début","Ajouts","DPA maximale","DPA déduite","FNACC fin"],X.R.map(r=>[esc(r.b.immeuble),r.taux+" %",fmt(r.S),fmt(r.A),fmt(r.max),fmt(r.permis),fmt(r.fin)]))}${X.limitee?`<p class="m">Limitée au revenu net de location avant DPA (${fmt(X.net)}).</p>`:""}${X.R.filter(r=>r.recap||r.perte).map(r=>`<p class="ko">${esc(r.b.immeuble)} vendu : ${r.recap?"récupération d'amortissement de "+fmt(r.recap):"perte finale de "+fmt(r.perte)}.</p>`).join("")}`:""}
+${rl.length?`<h2>Relevés 31</h2>${T(["Immeuble · logement","Locataire(s)","Remis / transmis"],rl.map(o=>[`${esc(o.immeuble)} · ${esc(o.logement)}`,esc(nomsLoc(o).join(", ")),`${o.remis?"oui":"non"} / ${o.transmis?"oui":"non"}`]),false)}`:""}
+<h2>Impôt estimé pour ${y}</h2>${T(["Poste","Montant"],[["Impôt fédéral",fmt(ip.fed)],["Impôt du Québec",fmt(ip.qc)],["RRQ (travailleur autonome)",fmt(ip.rrq)],["RQAP",fmt(ip.rqap)],["Fonds des services de santé",fmt(ip.fss)],["<b>Total estimé</b>",`<b>${fmt(ip.total)}</b>`],["Déjà payé (retenues et acomptes inscrits)",fmt(ip.paye)]])}<p class="m">Estimation du logiciel, sans les autres crédits personnels : le calcul de votre comptable fait foi.</p>
+${F&&F.length?`<h2>Contenu de l'archive</h2><ul>${F.map(f=>`<li>${esc(f)}</li>`).join("")}</ul>`:""}</body></html>`}
+function nomPiece(e,p,k){const ext=(/\.([a-z0-9]{2,4})$/i.exec(p.nom||"")||[])[1]||({"application/pdf":"pdf","image/png":"png","image/webp":"webp","image/gif":"gif"}[p.type]||"jpg");
+  return `pieces/${e.activite==="immeuble"?"immeubles/"+slug(e.immeuble||"sans-immeuble"):"creation-nowis"}/${e.date||"sans-date"}_${slug(e.tiers||"sans-nom").slice(0,40)}_${m2(e.total)}${k?"-"+(k+1):""}.${ext.toLowerCase()}`}
+async function preparerTrousse(avecPieces){const y=annee,F=[],note=($("#tr-note")?.value||"").trim(),add=(nom,data)=>F.push({nom:`trousse-${y}/${nom}`,data});
+  const S=[formSnap("t2125"),formSnap("tp80"),formSnap("fpz"),...immeublesAnnee().flatMap(n=>[formSnap("t776",n),formSnap("tp128",n)])];
+  S.forEach(s=>add(`formulaires/${s.code}${s.imm?"-"+slug(s.imm):""}-${y}.csv`,csvSnap(s)));
+  add(`ecritures-${y}.csv`,"﻿"+csvEcritures());add(`etat-des-resultats-${y}.csv`,"﻿"+csvRapport());
+  const J=journal(),So=soldes(J,"",y+"-12-31"),Sa=soldes(J,y+"-01-01",y+"-12-31"),Sp=soldes(J,"",(+y-1)+"-12-31"),RD=plan().filter(x=>x[2]==="R"||x[2]==="D"),ant=sum(RD,([c])=>{const o=Sp[c]||{d:0,c:0};return o.d-o.c});
+  add(`balance-de-verification-31-12-${y}.csv`,csvT([["Balance de vérification au 31 décembre "+y,regl.nom],["Compte","Nom","Débit","Crédit"],...plan().map(([c,n,t])=>{const o=(t==="R"||t==="D"?Sa:So)[c]||{d:0,c:0},x=o.d-o.c;return x?[c,n,x>0?m2(x):"",x<0?m2(-x):""]:null}).filter(Boolean),
+    ...(ant?[["","Résultats des années antérieures (produits moins charges, non clôturés)",ant>0?m2(ant):"",ant<0?m2(-ant):""]]:[])]));
+  add(`grand-livre-${y}.csv`,csvT([["Date","Écriture","Compte","Nom du compte","Débit","Crédit"],...J.filter(j=>j.date.startsWith(y)).flatMap(j=>j.lignes.map(([c,d,k])=>[j.date,j.lib,c,NOMC[c]||"",d?m2(d):"",k?m2(k):""]))]));
+  if(immos.length)add(`immobilisations-${y}.csv`,csvT([["Bien","Date d'achat","Méthode","Coût","Amortissement "+y,"Cumulé","Valeur nette"],...immos.map(a=>{const p=amortParAn(a),cum=sum(Object.entries(p).filter(([k])=>+k<=+y),z=>z[1]);return[a.nom,a.dateAcq,a.methode==="lineaire"?`Linéaire ${a.duree} ans`:`Dégressif ${a.taux} %`,m2(a.cout),m2(p[y]||0),m2(cum),m2((a.cout||0)-cum)]})]));
+  const X=dpaAnnee(y);if(X.R.length)add(`immeubles-dpa-${y}.csv`,csvT([["Immeuble","Catégorie","Votre part %","FNACC au 1er janvier","Ajouts","Produit de disposition","DPA maximale","DPA déduite","FNACC au 31 décembre","Récupération","Perte finale"],...X.R.map(r=>[r.b.immeuble,nomClasse(r.b),Math.round(r.p*100),m2(r.S),m2(r.A),m2(r.D),m2(r.max),m2(r.permis),m2(r.fin),m2(r.recap),m2(r.perte)])]));
+  if(prets().length)add(`prets-hypothecaires-${y}.csv`,csvT([["Immeuble","Prêteur","Date","Paiement","Intérêts","Capital","Solde"],...prets().flatMap(p=>resumePret(p,y).lignes.map(x=>[p.immeuble,p.preteur,x.date,m2(x.paiement),m2(x.interet),m2(x.capital),m2(x.solde)]))]));
+  const rl=logementsRl31(y).filter(o=>o.occupe!=="non");if(rl.length)add(`releves-31-${y}.csv`,csvT([["Immeuble","Logement","Adresse","Locataire(s)","Remis","Transmis"],...rl.map(o=>[o.immeuble,o.logement,o.adresse,nomsLoc(o).join(", "),o.remis?"oui":"non",o.transmis?"oui":"non"])]));
+  const ci=items.filter(e=>e.activite==="nowis"&&e.type==="facture"&&compte(e)&&e.date<=y+"-12-31"&&solde(e)>0);if(ci.length)add(`comptes-clients-31-12-${y}.csv`,csvT([["Date","Numéro","Client","Total","Solde dû"],...ci.map(e=>[e.date,e.numero,e.tiers,m2(e.total),m2(solde(e))])]));
+  const idx=[["Date","Activité","Immeuble","Fournisseur ou client","Catégorie","Total","Fichier"]],manq=[];
+  if(avecPieces){const L=items.filter(e=>deLAnnee(e)&&compte(e)&&(e.pieces||[]).length).sort((a,b)=>(a.date||"").localeCompare(b.date||""));let n=0,tot=sum(L,e=>e.pieces.length);
+    for(const e of L)for(const [k,p] of e.pieces.entries()){n++;trousseEtat=`Pièces : ${n} sur ${tot}…`;const bt=$("#trzip");if(bt)bt.textContent=trousseEtat;
+      const nom=nomPiece(e,p,k);try{const r=await fetch("/_blob/"+encodeURIComponent(p.id));if(!r.ok)throw 0;add(nom,new Uint8Array(await r.arrayBuffer()));idx.push([e.date,e.activite==="nowis"?"Création Nowis":"Immeuble",e.immeuble||"",e.tiers,e.categorie,m2(e.total),nom])}
+      catch(x){manq.push([e.date,e.tiers,m2(e.total),p.nom||p.id])}}
+    add(`pieces/index-des-pieces.csv`,csvT(idx));if(manq.length)add(`pieces/fichiers-introuvables.csv`,csvT([["Date","Fournisseur","Total","Fichier"],...manq]))}
+  const noms=F.map(f=>f.nom.replace(`trousse-${y}/`,"")).filter(n=>!n.startsWith("pieces/")||n.endsWith(".csv"));if(avecPieces&&idx.length>1)noms.push(`pieces/ : ${idx.length-1} fichier(s) classé(s) par activité`);
+  F.unshift({nom:`trousse-${y}/00-sommaire-${y}.html`,data:sommaireTrousse(["00-sommaire-"+y+".html (ce document)",...noms],note)});
+  return{blob:zipper(F),manq:manq.length,n:F.length}}
+async function telechargerTrousse(){if(!dl){toast("Le téléchargement n'est pas offert ici.");return}const avec=$("#tr-pieces")?.checked,note=($("#tr-note")?.value||"").trim();trousseEtat="Préparation…";render();
+  try{const r=await preparerTrousse(avec);await dl.save({filename:`trousse-comptable-${slug(regl.nom||"nowis")}-${annee}.zip`,data:r.blob});
+    if(db){const a={...(annexes["trousse-"+annee]||{}),note,envoi:new Date().toISOString()};db.collection("annexes").doc("trousse-"+annee).set(a).then(()=>{annexes["trousse-"+annee]=a}).catch(()=>{})}
+    toast(r.manq?`Trousse prête, mais ${r.manq} pièce(s) introuvable(s) : voir pieces/fichiers-introuvables.csv.`:"Trousse prête.")}
+  catch(e){toast("La trousse n'a pas pu être préparée. Réessayez.")}finally{trousseEtat="";render();const t=$("#tr-note");if(t)t.value=note}}
 /* ---------- Méthode rapide de la TPS/TVQ ---------- */
 // Entreprise de services au Québec : 3,6 % (TPS) et 6,6 % (TVQ) des ventes taxables taxes comprises, moins 1 % sur la première tranche de 30 000 $ de l'exercice.
 const RAPIDE={tps:.036,tvq:.066,credit:.01,tranche:3000000,plafond:40000000};
@@ -1505,6 +1605,8 @@ $("#fiche").addEventListener("submit",async ev=>{ev.preventDefault();lire();
   catch(e){$("#save").disabled=false;toast(e&&e.code==="periode_verrouillee"?e.message:e&&e.code==="invalid_argument"?"Vous n'avez pas le droit de modifier ces données.":"Enregistrement impossible. Réessayez dans un instant.")}});
 
 /* ---------- Actions des vues ---------- */
+$("#trprint").addEventListener("click",()=>{try{$("#trframe").contentWindow.print()}catch(e){toast("Impression impossible ici : ouvrez le fichier 00-sommaire de l'archive.")}});
+$("#trclose").addEventListener("click",()=>$("#dlgt").close());
 $("#vue").addEventListener("click",ev=>{const t=ev.target;
   const tra=t.closest("tr[data-aid]");if(tra){const a=immos.find(x=>x.id===tra.dataset.aid);if(a){curA={...a};gl.vue="immos";render();$("#a-nom")?.scrollIntoView({block:"center"})}return}
   const trk=t.closest("tr[data-kid]");if(trk){const k=comptesP.find(x=>x.id===trk.dataset.kid);if(k){curK={...k};render();$("#k-nom")?.scrollIntoView({block:"center"})}return}
@@ -1574,6 +1676,9 @@ $("#vue").addEventListener("click",ev=>{const t=ev.target;
   else if(b.id==="bsave2")saveAnnexe("bureau","bb");
   else if(b.id==="isave")saveAnnexe("impot","ii").then(render);
   else if(b.id==="rlsave")saveRl31(lireRl31());
+  else if(b.id==="trzip")telechargerTrousse();
+  else if(b.id==="trvoir"){$("#trframe").srcdoc=sommaireTrousse(null,($("#tr-note")?.value||"").trim());$("#dlgt").showModal()}
+  else if(b.id==="trnote"){if(!db){toast("Enregistrement indisponible ici.");return}const a={...(annexes["trousse-"+annee]||{}),note:$("#tr-note").value.trim()};db.collection("annexes").doc("trousse-"+annee).set(a).then(()=>{annexes["trousse-"+annee]=a;toast("Message enregistré")}).catch(()=>toast("Enregistrement impossible. Réessayez."))}
   else if(b.id==="dadd"){dpaEdit={id:"",immeuble:"",classe:"c1",taux:4,dateAcq:"",prix:0,terrain:0,fnaccAn:"",fnacc:0,premiere:"auto",venteDate:"",produit:0};render()}
   else if(b.dataset.dmod){const x=biensDpa().find(z=>z.id===b.dataset.dmod);if(x){dpaEdit={...x};render()}}
   else if(b.id==="dferme"){dpaEdit=null;render()}
@@ -1677,7 +1782,7 @@ async function exporter(txt,nom){const data="﻿"+txt;
   db.collection("journal").onSnapshot(s=>{journalM=s.docs.map(d=>({...d.data(),id:d.id}));if(ready&&vue()==="grandlivre")render()},()=>{});
   db.collection("recurrences").onSnapshot(s=>{recs=s.docs.map(d=>({...d.data(),id:d.id}));if(ready&&(vue()==="recurrentes"||vue()==="apercu"))render()},()=>{});
   db.collection("trajets").onSnapshot(s=>{trajets=s.docs.map(d=>({...d.data(),id:d.id}));if(ready&&vue()==="deplacements"){if($("#v-pct")){annexes["vehicule-"+annee]=lireAnnexe("vv");annexes["bureau-"+annee]=lireAnnexe("bb")}render()}},()=>{});
-  db.collection("annexes").onSnapshot(s=>{annexes={};s.docs.forEach(d=>annexes[d.id]=d.data());if(ready&&["deplacements","impot","echeances","rl31","apercu","immeubles","rapport","comptable"].includes(vue())&&libre())render()},()=>{});
+  db.collection("annexes").onSnapshot(s=>{annexes={};s.docs.forEach(d=>annexes[d.id]=d.data());if(ready&&["deplacements","impot","echeances","rl31","apercu","immeubles","rapport","comptable","trousse"].includes(vue())&&libre())render()},()=>{});
   db.collection("contacts").onSnapshot(s=>{contacts=s.docs.map(d=>({...d.data(),id:d.id}));if(ready&&vue()==="contacts")render()},()=>{});
   db.collection("documents").onSnapshot(s=>{pieces=s.docs.map(d=>({...d.data(),id:d.id}));if(ready&&vue()==="documents"&&!dz.etat)render()},()=>{});
   db.collection("formulaires").onSnapshot(s=>{fdocs={};s.docs.forEach(d=>fdocs[d.id]=d.data());if(ready&&vue()==="comptable"&&!document.activeElement?.classList.contains("fv"))render()},()=>{});
