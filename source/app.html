@@ -373,20 +373,23 @@ $("#frec").addEventListener("submit",async ev=>{ev.preventDefault();if(!db){toas
 let trajets=[],annexes={};
 const VEH=[["essence","Essence et recharge"],["assurance","Assurance"],["entretien","Entretien et réparations"],["immatriculation","Immatriculation et permis"],["interets","Intérêts sur le prêt auto"],["location","Frais de location"],["autres","Autres frais du véhicule"]];
 const BUR=[["chauffage","Chauffage"],["electricite","Électricité"],["assurance","Assurance habitation"],["entretien","Entretien"],["taxes","Taxes foncières ou loyer"],["interets","Intérêts hypothécaires"],["autres","Autres frais du logement"]];
-const kmAnnee=()=>sum(trajets.filter(t=>(t.date||"").startsWith(annee)),t=>+t.km||0);
+const kmAnnee=()=>sum(trajets.filter(t=>!t.perso&&(t.date||"").startsWith(annee)),t=>+t.km||0);
+const kmPersoAnnee=()=>sum(trajets.filter(t=>t.perso&&(t.date||"").startsWith(annee)),t=>+t.km||0);
 function calcVeh(a){a=a||annexes["vehicule-"+annee]||{};const tot=sum(VEH,([k])=>a[k]||0),km=kmAnnee(),kt=+a.kmTotal||0,pct=kt>0?Math.min(1,km/kt):0;return{tot,km,kt,pct,ded:Math.round(tot*pct)}}
 function annexe(n){const a=annexes[n+"-"+annee];if(a||n!=="bureau")return a||{};const p=annexes["bureau-"+(+annee-1)]||{},o={};for(const k of["supBureau","supTotale"])if(p[k])o[k]=p[k];return o}
 function calcBur(a){a=a||annexe("bureau");const tot=sum(BUR,([k])=>a[k]||0),sb=+a.supBureau||0,st=+a.supTotale||0,pct=st>0?Math.min(1,sb/st):0,fed=Math.round(tot*pct);return{tot,pct,fed,qc:Math.round(fed/2)}}
 const pc=x=>(x*100).toFixed(1).replace(".",",")+" %";
 function vDeplacements(){const L=trajets.filter(t=>(t.date||"").startsWith(annee)).sort((a,b)=>b.date.localeCompare(a.date)),av=annexes["vehicule-"+annee]||{},ab=annexe("bureau"),v=calcVeh(),b=calcBur();
   const lieux=[...new Set(trajets.flatMap(t=>[t.de,t.a]).filter(Boolean))],m=(p,a)=>([k,t])=>`<label>${t}<input class="money ${p}" data-k="${k}" inputmode="decimal" value="${inp(a[k])}"></label>`;
-  return `<section><h2>Kilométrage d'affaires</h2><p class="muted small">Notez chaque déplacement fait pour Création Nowis. Le fisc exige un registre : date, destination, raison et distance. La déduction est la part d'affaires de vos frais de véhicule, soit les kilomètres d'affaires divisés par tous les kilomètres parcourus dans l'année.</p>
+  return `<section><h2>Kilométrage</h2><p class="muted small">Notez chaque déplacement fait pour Création Nowis, ou importez ceux de l'agent Nowis (les trajets personnels servent au kilométrage total). Le fisc exige un registre : date, destination, raison et distance. La déduction est la part d'affaires de vos frais de véhicule, soit les kilomètres d'affaires divisés par tous les kilomètres parcourus dans l'année.</p>
   <div class="grid"><label>Date<input type="date" id="t-date" value="${today()}"></label><label>Départ<input id="t-de" list="tl"></label><label>Destination<input id="t-a" list="tl"></label><label>Raison du déplacement<input id="t-motif"></label><label>Distance (km)<input id="t-km" class="money" inputmode="decimal"></label></div>
   <datalist id="tl">${lieux.map(c=>`<option value="${esc(c)}">`).join("")}</datalist>
   <div class="row"><label class="check"><input type="checkbox" id="t-ar"> Aller-retour (double la distance)</label><button class="primary" id="tadd">Ajouter le déplacement</button>${L.length?`<button id="tcsv">Exporter le registre ${annee} (CSV)</button>`:""}</div>
-  ${L.length?`<div class="tablebox"><table><thead><tr><th>Date</th><th>Départ</th><th>Destination</th><th>Raison</th><th class="num">km</th><th></th></tr></thead><tbody>${L.map(t=>`<tr><td style="white-space:nowrap">${esc(t.date)}</td><td>${esc(t.de||"")}</td><td>${esc(t.a||"")}</td><td>${esc(t.motif||"")}</td><td class="num">${nf.format(+t.km||0)}</td><td><button data-delt="${esc(t.id)}" aria-label="Supprimer ce déplacement">×</button></td></tr>`).join("")}<tr class="total"><td colspan="4">Total des kilomètres d'affaires ${annee}</td><td class="num">${nf.format(v.km)}</td><td></td></tr></tbody></table></div>`:`<p class="muted">Aucun déplacement noté pour ${annee}.</p>`}
+  ${blocImportTrajets()}
+  ${L.length?`<div class="tablebox"><table><thead><tr><th>Date</th><th>Départ</th><th>Destination</th><th>Raison</th><th class="num">km</th><th>Type</th><th></th></tr></thead><tbody>${L.map(t=>`<tr class="${t.perso?"muted":""}"><td style="white-space:nowrap">${esc(t.date)}</td><td>${esc(t.de||"")}</td><td>${esc(t.a||"")}</td><td>${esc(t.motif||"")}</td><td class="num">${nf.format(+t.km||0)}</td><td><button data-tperso="${esc(t.id)}" title="Changer le type">${t.perso?"Personnel":"Affaires"}</button></td><td><button data-delt="${esc(t.id)}" aria-label="Supprimer ce déplacement">×</button></td></tr>`).join("")}<tr class="total"><td colspan="4">Total des kilomètres d'affaires ${annee}</td><td class="num">${nf.format(v.km)}</td><td colspan="2"></td></tr>${kmPersoAnnee()?`<tr><td colspan="4">Kilomètres personnels inscrits</td><td class="num">${nf.format(kmPersoAnnee())}</td><td colspan="2"></td></tr>`:""}</tbody></table></div>`:`<p class="muted">Aucun déplacement noté pour ${annee}.</p>`}
   <h3>Frais du véhicule · ${annee}</h3>
   <div class="grid"><label>Kilomètres totaux de l'année (affaires et personnel)<input id="v-kmTotal" class="money vv" data-k="kmTotal" data-n="1" inputmode="decimal" value="${av.kmTotal||""}"></label>${VEH.map(m("vv",av)).join("")}</div>
+  ${kmPersoAnnee()?`<p class="small muted">Selon vos trajets inscrits : ${nf.format(v.km+kmPersoAnnee())} km au total (affaires et personnel). Si votre registre contient tous vos trajets de l'année, <button id="tkmtot">utilisez ce total</button> ; sinon, inscrivez l'écart des lectures de l'odomètre (1er janvier au 31 décembre), qui fait foi.</p>`:""}
   <div class="formbox"><div class="formline"><span></span><span>Part d'affaires (km d'affaires ÷ km totaux)</span><span class="v" id="v-pct">${pc(v.pct)}</span></div><div class="formline"><span></span><span>Total des frais du véhicule</span><span class="v" id="v-tot">${fmt(v.tot)}</span></div><div class="formline tot"><span></span><span>Déduction pour véhicule, reportée au Mode comptable</span><span class="v" id="v-ded">${fmt(v.ded)}</span></div></div>
   <div class="row"><button class="primary" id="vsave">Enregistrer les frais du véhicule</button></div>
   <h2>Bureau à domicile</h2><p class="muted small">Si vous travaillez surtout de chez vous, une part des frais du logement est déductible, selon la superficie du bureau. Au Québec, le formulaire TP-80 limite généralement cette déduction à 50 % : faites confirmer ce point par votre comptable. La déduction ne peut pas créer une perte d'entreprise.</p>
@@ -394,6 +397,43 @@ function vDeplacements(){const L=trajets.filter(t=>(t.date||"").startsWith(annee
   <div class="formbox"><div class="formline"><span></span><span>Part du logement utilisée comme bureau</span><span class="v" id="b-pct">${pc(b.pct)}</span></div><div class="formline"><span></span><span>Total des frais du logement</span><span class="v" id="b-tot">${fmt(b.tot)}</span></div><div class="formline tot"><span></span><span>Déduction au fédéral (T2125)</span><span class="v" id="b-fed">${fmt(b.fed)}</span></div><div class="formline tot"><span></span><span>Déduction au Québec (TP-80, limite de 50 %)</span><span class="v" id="b-qc">${fmt(b.qc)}</span></div></div>
   <div class="row"><button class="primary" id="bsave2">Enregistrer le bureau à domicile</button></div>
   <div id="csvout" hidden><p class="small muted">Le téléchargement n'est pas offert ici. Copiez le texte ci-dessous et collez-le dans Excel.</p><textarea id="csvtxt" rows="8" readonly></textarea></div></section>`}
+/* ---------- Import des déplacements de l'agent Nowis (CSV) ---------- */
+// Accepte l'export « registre-kilometrage-AAAA.csv » de l'agent (date, départ, destination, raison_affaires, km_aller, aller_retour, km_affaires…)
+// et tout CSV semblable : une colonne Type (« personnel », « affaires ») ou des colonnes km affaires / km personnels classent chaque trajet.
+let tImp=null;
+const normCol=s=>String(s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^a-z0-9]+/g,"_").replace(/^_|_$/g,"");
+const valCsv=s=>String(s??"").trim().replace(/^'(?=[=+\-@])/,"");
+const kmNum=s=>{const n=parseFloat(valCsv(s).replace(/\s|km/gi,"").replace(",","."));return isFinite(n)&&n>0?Math.round(n*10)/10:0};
+function dateCsv(s){s=valCsv(s);let m=s.match(/^(\d{4})-(\d\d)-(\d\d)/);if(m)return m[0];m=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/);if(m)return `${m[3]}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`;
+  const d=new Date(s);return s&&!isNaN(d)?isoJ(d):""}
+const cleTrajet=t=>[t.date,(Math.round((+t.km||0)*10)/10).toFixed(1),normCol(t.a)].join("|");
+function lireTrajetsCsv(txt){const rows=parseCSV(txt.replace(/^﻿/,"")).filter(r=>r.some(c=>String(c).trim()));if(rows.length<2)return{err:"Le fichier ne contient aucun trajet."};
+  const H=rows[0].map(normCol),col=(...re)=>{for(const r of re){const i=H.findIndex(h=>r.test(h));if(i>=0)return i}return -1};
+  const c={date:col(/^date/,/^jour/,/trip_?date/),de:col(/^depart/,/^origine/,/origin/,/^de$/,/^from/),a:col(/^destination/,/^arrivee/,/^a$/,/^to$/,/^vers/),
+    motif:col(/raison/,/motif/,/purpose/,/^but/,/^description/),kmAff:col(/km_affaires/,/business_?km/,/km_pro/,/km_professionnel/),kmPerso:col(/km_perso/,/personal_?km/,/km_prive/),
+    kmAller:col(/km_aller/,/one_?way/),ar:col(/aller_retour/,/round_?trip/),km:col(/^km$/,/^km_total/,/^kilometr/,/^distance/,/^km_parcourus/),type:col(/^type/,/^categorie/,/^nature/,/^usage/,/^classe/)};
+  if(c.date<0||(c.kmAff<0&&c.kmPerso<0&&c.km<0&&c.kmAller<0))return{err:"Colonnes introuvables : il faut au moins une date et une distance (km)."};
+  const g=(r,i)=>i>=0?valCsv(r[i]):"",T=[];let ignores=0;
+  for(const r of rows.slice(1)){const date=dateCsv(g(r,c.date)),base={date,de:g(r,c.de),a:g(r,c.a),motif:g(r,c.motif)};if(!date){ignores++;continue}
+    const ar=/^(oui|yes|true|vrai|1)$/i.test(g(r,c.ar)),aller=kmNum(g(r,c.kmAller))*(ar?2:1),type=g(r,c.type),persoType=/perso|personal|priv|loisir/i.test(type);
+    let aff=c.kmAff>=0?kmNum(g(r,c.kmAff)):0,per=c.kmPerso>=0?kmNum(g(r,c.kmPerso)):0;const tot=kmNum(g(r,c.km))||aller;
+    if(c.kmAff<0&&c.kmPerso<0){if(persoType)per=tot;else aff=tot}else if(!aff&&!per&&tot){if(persoType)per=tot;else aff=tot}
+    if(aff)T.push({...base,km:aff});if(per)T.push({...base,km:per,perso:true});if(!aff&&!per)ignores++}
+  const exist=new Set(trajets.map(cleTrajet)),vus=new Set(),out=[];let dbl=0,verr=0;
+  for(const t of T){const k=cleTrajet(t)+(t.perso?"|p":"");if(exist.has(cleTrajet(t))||vus.has(k)){dbl++;continue}if(enVerrou(t.date)){verr++;continue}vus.add(k);out.push(t)}
+  return{T:out,dbl,verr,ignores,lu:rows.length-1}}
+function blocImportTrajets(){const r=tImp;
+  return `<details class="formbox" ${r?"open":""}><summary><b>Importer les déplacements de l'agent Nowis</b> (professionnels et personnels)</summary>
+  <p class="small muted">Dans l'agent, onglet de vos déplacements, exportez le registre en CSV, puis choisissez le fichier ici (ou collez son contenu). Une colonne « Type » contenant « personnel » ou des colonnes de km personnels classent les trajets personnels ; les autres sont comptés comme trajets d'affaires. Un trajet déjà inscrit (même date, même destination, même distance) est ignoré.</p>
+  <div class="grid"><label>Fichier CSV<input type="file" id="tfile" accept=".csv,.txt,text/csv,text/plain"></label><label>Ou collez le contenu<textarea id="tcolle" rows="3" placeholder="date,départ,destination,raison_affaires,km_affaires…"></textarea></label></div>
+  <div class="row"><button id="tlire">Lire les trajets</button></div>
+  ${r?r.err?`<div class="note small">${esc(r.err)}</div>`:`<div class="info small">${r.lu} ligne(s) lue(s) : <b>${r.T.length} trajet(s) à importer</b>, dont ${r.T.filter(t=>t.perso).length} personnel(s) (${nf.format(sum(r.T.filter(t=>!t.perso),t=>t.km))} km d'affaires, ${nf.format(sum(r.T.filter(t=>t.perso),t=>t.km))} km personnels).${r.dbl?` ${r.dbl} déjà inscrit(s), ignoré(s).`:""}${r.verr?` ${r.verr} dans une période verrouillée, ignoré(s).`:""}${r.ignores?` ${r.ignores} ligne(s) sans date ou sans distance.`:""}</div>
+   ${r.T.length?`<div class="tablebox"><table><thead><tr><th>Date</th><th>Type</th><th>Départ</th><th>Destination</th><th>Raison</th><th class="num">km</th></tr></thead><tbody>${r.T.slice(0,15).map(t=>`<tr><td>${esc(t.date)}</td><td>${t.perso?"Personnel":"Affaires"}</td><td>${esc(t.de)}</td><td>${esc(t.a)}</td><td>${esc(t.motif)}</td><td class="num">${nf.format(t.km)}</td></tr>`).join("")}${r.T.length>15?`<tr><td colspan="6" class="muted">… et ${r.T.length-15} autre(s)</td></tr>`:""}</tbody></table></div>
+   <div class="row"><button class="primary" id="timp">Importer ${r.T.length} trajet(s)</button><button id="tannul">Annuler</button></div>`:`<div class="row"><button id="tannul">Fermer</button></div>`}`:""}</details>`}
+async function importerTrajets(){if(!db){toast("Enregistrement indisponible ici.");return}const L=tImp?.T||[];if(!L.length)return;const base=Date.now().toString(36);
+  try{await Promise.all(L.map((t,i)=>db.collection("trajets").doc(`t-${base}-${i}`).set({date:t.date,de:t.de,a:t.a,motif:t.motif||(t.perso?"Personnel":""),km:t.km,...(t.perso?{perso:true}:{}),source:"Agent Nowis (import)"})));
+    toast(`${L.length} trajet(s) importé(s)`);tImp=null;render()}catch(e){toast("Import incomplet : réessayez, les trajets déjà importés seront ignorés.")}}
+async function lireFichierTrajets(f){const buf=await f.arrayBuffer();let txt;try{txt=new TextDecoder("utf-8",{fatal:true}).decode(buf)}catch(e){txt=new TextDecoder("windows-1252").decode(buf)}tImp=lireTrajetsCsv(txt);render()}
 function lireAnnexe(cl){const a={};document.querySelectorAll("#vue input."+cl).forEach(el=>{a[el.dataset.k]=el.dataset.n?(parseFloat(el.value.replace(/\s/g,"").replace(",","."))||0):parse(el.value)});return a}
 function majAnnexes(){if(!$("#v-pct"))return;const v=calcVeh(lireAnnexe("vv")),b=calcBur(lireAnnexe("bb"));$("#v-pct").textContent=pc(v.pct);$("#v-tot").textContent=fmt(v.tot);$("#v-ded").textContent=fmt(v.ded);$("#b-pct").textContent=pc(b.pct);$("#b-tot").textContent=fmt(b.tot);$("#b-fed").textContent=fmt(b.fed);$("#b-qc").textContent=fmt(b.qc)}
 async function saveAnnexe(nom,cl){if(!db){toast("Enregistrement indisponible ici.");return}const d={...lireAnnexe(cl),maj:new Date().toISOString()};try{await db.collection("annexes").doc(nom+"-"+annee).set(d);annexes[nom+"-"+annee]=d;toast("Enregistré")}catch(e){toast("Enregistrement impossible. Réessayez.")}}
@@ -1673,8 +1713,13 @@ $("#vue").addEventListener("click",ev=>{const t=ev.target;
     db.collection("trajets").doc("t-"+Date.now().toString(36)).set({date:d,de:$("#t-de").value.trim(),a:$("#t-a").value.trim(),motif:$("#t-motif").value.trim(),km:Math.round(km*10)/10}).then(()=>toast("Déplacement ajouté")).catch(()=>toast("Enregistrement impossible. Réessayez."))}
   else if(b.dataset.delt&&enVerrou((trajets.find(x=>x.id===b.dataset.delt)||{}).date)){toast(messageVerrou())}
   else if(b.dataset.delt){if(!b.dataset.sur){b.dataset.sur="1";b.textContent="Supprimer ?";return}db.collection("trajets").doc(b.dataset.delt).delete().catch(()=>toast("Suppression impossible."))}
-  else if(b.id==="tcsv")exporter([["Date","Départ","Destination","Raison","km"],...trajets.filter(t=>(t.date||"").startsWith(annee)).sort((a,b)=>a.date.localeCompare(b.date)).map(t=>[t.date,t.de,t.a,t.motif,String(t.km).replace(".",",")])].map(l=>l.map(cell).join(";")).join("\r\n"),`kilometrage-${annee}.csv`);
+  else if(b.id==="tcsv")exporter([["Date","Départ","Destination","Raison","km"],...trajets.filter(t=>!t.perso&&(t.date||"").startsWith(annee)).sort((a,b)=>a.date.localeCompare(b.date)).map(t=>[t.date,t.de,t.a,t.motif,String(t.km).replace(".",",")])].map(l=>l.map(cell).join(";")).join("\r\n"),`kilometrage-${annee}.csv`);
   else if(b.id==="vsave")saveAnnexe("vehicule","vv");
+  else if(b.id==="tlire"){const x=$("#tcolle").value;if(x.trim()){tImp=lireTrajetsCsv(x);render()}else toast("Choisissez le fichier ou collez son contenu.")}
+  else if(b.id==="timp")importerTrajets();
+  else if(b.id==="tannul"){tImp=null;render()}
+  else if(b.id==="tkmtot"){const i=$("#v-kmTotal");i.value=String(Math.round(kmAnnee()+kmPersoAnnee()));majAnnexes();toast("Total inscrit : enregistrez les frais du véhicule.")}
+  else if(b.dataset.tperso){const t=trajets.find(x=>x.id===b.dataset.tperso);if(!t||!db)return;if(enVerrou(t.date)){toast(messageVerrou());return}db.collection("trajets").doc(t.id).set({...Object.fromEntries(Object.entries(t).filter(([k])=>k!=="id")),perso:!t.perso}).catch(()=>toast("Modification impossible."))}
   else if(b.id==="bsave2")saveAnnexe("bureau","bb");
   else if(b.id==="isave")saveAnnexe("impot","ii").then(render);
   else if(b.id==="rlsave")saveRl31(lireRl31());
@@ -1732,6 +1777,7 @@ document.addEventListener("drop",ev=>{if(!zoneDepot())return;ev.preventDefault()
   lireFichier(f).catch(()=>toast("Lecture du fichier impossible."))});
 $("#vue").addEventListener("change",ev=>{const t=ev.target;
   if((t.id==="dphoto"||t.id==="dfile")&&t.files[0]){traiterFichier(t.files[0])}
+  else if(t.id==="tfile"){if(t.files[0])lireFichierTrajets(t.files[0]).catch(()=>toast("Lecture du fichier impossible."))}
   else if(t.id==="bfile"){if(t.files[0])lireFichier(t.files[0]).catch(()=>toast("Lecture du fichier impossible."))}
   else if(t.dataset.map){const k=t.dataset.map;imp.map[k]=t.value===""?"":+t.value;if(k==="montant"&&t.value!==""){imp.map.retrait="";imp.map.depot=""}if((k==="retrait"||k==="depot")&&t.value!=="")imp.map.montant="";construireTx();render()}
   else if(t.id==="binv"){imp.inv=t.checked;construireTx();render()}

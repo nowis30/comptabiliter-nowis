@@ -252,6 +252,16 @@ Hausse de loyer - methode du TAL (onglet Hausse de loyer (TAL)) :
   modification doit etre recu (6 a 3 mois avant la fin d'un bail de 12 mois).
 - Estimation seulement : comparez avec l'outil officiel du TAL.
 
+Import des deplacements de l'agent Nowis (onglet Kilometrage et bureau) :
+- Dans l'agent, exportez le registre de kilometrage en CSV.
+- "Importer les deplacements de l'agent Nowis" : choisissez le fichier (ou
+  collez son contenu), verifiez l'apercu, puis importez.
+- Les trajets personnels (colonne Type "personnel" ou km personnels) sont
+  gardes a part : ils ne comptent pas dans les km d'affaires, mais donnent le
+  kilometrage total si votre registre est complet.
+- Un trajet deja inscrit (meme date, destination et distance) est ignore.
+- Le bouton Affaires / Personnel de chaque ligne change son type.
+
 Les deux cles restent dans config.json sur votre ordinateur : ne partagez pas ce fichier.
 Si une cle est perdue ou volee, demandez qu'on la desactive : un nouvel essai avec
 cette cle sera alors refuse.
