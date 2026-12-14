@@ -21,7 +21,8 @@ const init=(async()=>{const [d,e]=await Promise.all([api("GET","/api/donnees"),a
   brancherAgent();
   window.comptaServeur={etat:()=>E,historique:q=>api("GET","/api/historique?"+new URLSearchParams(Object.entries(q||{}).filter(([k,v])=>v!==undefined&&v!=="").map(([k,v])=>[k,String(v)]))),
     clotures:()=>api("GET","/api/clotures"),cloturer:a=>api("POST","/api/cloturer",{annee:String(a)}),courrielEssai:a=>api("POST","/api/courriel/essai",{a}),
-    taux:(devise,date)=>api("GET","/api/taux?"+new URLSearchParams({devise,date})),envoisPrevus:()=>api("GET","/api/envois/prevus"),envoisExecuter:()=>api("POST","/api/envois/executer")};
+    taux:(devise,date)=>api("GET","/api/taux?"+new URLSearchParams({devise,date})),envoisPrevus:()=>api("GET","/api/envois/prevus"),envoisExecuter:()=>api("POST","/api/envois/executer"),
+    deplacementsSync:()=>api("POST","/api/deplacements/synchroniser").then(x=>{E.deplacements=x;return x}),etatFrais:()=>api("GET","/api/etat").then(e=>{E=e||E;return E})};
   ouvrirFlux();barre();return true})();
 
 function brancherAgent(){window.agentNowis=E.ia?{pdf:false,json:async(prompt,images)=>{const im=[];for(const b of images||[])im.push(await enDataUrl(b));return api("POST","/api/ia",{prompt,images:im})}}:null}

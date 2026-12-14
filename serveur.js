@@ -13,7 +13,7 @@ const crypto = require('node:crypto');
 const os = require('node:os');
 const { execFile } = require('node:child_process');
 
-const VERSION = '1.18.0';
+const VERSION = '1.19.0';
 const RACINE = __dirname;
 const PUBLIC = path.join(RACINE, 'public');
 const DONNEES = path.join(RACINE, 'donnees');
@@ -60,12 +60,15 @@ function lireConfig() {
     courrielExpediteur: String(c.courriel_expediteur || '').trim(),
     courrielApi: String(c.courriel_api || 'https://api.resend.com').trim(),
     courrielRepondreA: String(c.courriel_repondre_a || '').trim(),
+    depUrl: c.deplacements_url === undefined ? 'http://127.0.0.1:8765' : String(c.deplacements_url || '').trim(),
+    depHeure: Number.isInteger(+c.deplacements_heure) && +c.deplacements_heure >= 0 && +c.deplacements_heure <= 23 ? +c.deplacements_heure : 23,
     copieExterne: c.copie_externe === undefined ? 'auto' : String(c.copie_externe || '').trim(),
   };
   if (cfg.reseau && cfg.code.length < 6) {
     console.error('Accès réseau demandé sans code d\'accès suffisant : inscrivez un "code_acces" d\'au moins 6 caractères dans config.json.');
     process.exit(1);
   }
+  if (cfg.depUrl && !urlPermise(cfg.depUrl)) { console.error('deplacements_url doit être http://127.0.0.1:… ou une adresse https : synchronisation des déplacements désactivée.'); cfg.depUrl = ''; }
   return cfg;
 }
 const cfg = lireConfig();
@@ -604,6 +607,102 @@ async function synchroniser() {
   return etatSync;
 }
 
+/* ---------- Déplacements de l'agent Nowis (registre GPS du cellulaire) ---------- */
+// L'agent Nowis (127.0.0.1:8765) reste la source : un trajet classé « Professionnel » ou « Personnel » y est
+// copié ici, mis à jour s'il change et retiré s'il y disparaît. Les trajets « À classer » attendent.
+// Rien n'est touché dans une période verrouillée. Synchronisation au démarrage, puis chaque soir.
+const etatDep = { active: false, enCours: false, derniere: '', soir: '', resultat: null, erreur: '', aClasser: 0 };
+function lireCsvPointVirgule(texte) {
+  const lignes = []; let l = [], c = '', q = false;
+  texte = String(texte).replace(/^\uFEFF/, '');
+  for (let i = 0; i < texte.length; i++) {
+    const x = texte[i];
+    if (q) { if (x === '"') { if (texte[i + 1] === '"') { c += '"'; i++; } else q = false; } else c += x; }
+    else if (x === '"') q = true;
+    else if (x === ';') { l.push(c); c = ''; }
+    else if (x === '\n' || x === '\r') { if (x === '\r' && texte[i + 1] === '\n') i++; l.push(c); lignes.push(l); l = []; c = ''; }
+    else c += x;
+  }
+  if (c !== '' || l.length) { l.push(c); lignes.push(l); }
+  return lignes;
+}
+/** Trajets d'une année selon l'export de l'agent : { trajets: [...], aClasser } ; lève une erreur si le format change. */
+function trajetsAgent(csv, annee) {
+  const L = lireCsvPointVirgule(csv);
+  const h = L.findIndex(r => r[0] === 'Date' && r.includes('Km') && r.includes('Type'));
+  if (h < 0) throw new Error('format de l\'export de l\'agent non reconnu');
+  const col = n => L[h].indexOf(n), iD = col('Date'), iH = col('Heure de départ'), iDe = col('Départ'), iA = col('Destination'),
+    iK = col('Km'), iT = col('Type'), iM = col('Motif'), iC = col('Client');
+  const trajets = [], vus = {}; let aClasser = 0;
+  for (const r of L.slice(h + 1)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(r[iD] || '')) break; // fin des trajets : ligne vide puis totaux
+    if (!r[iD].startsWith(String(annee))) continue;
+    const type = (r[iT] || '').trim();
+    if (type !== 'Professionnel' && type !== 'Personnel') { aClasser++; continue; }
+    const km = Math.round(parseFloat(String(r[iK] || '').replace(/\s/g, '').replace(',', '.')) * 10) / 10;
+    if (!(km >= 0)) continue;
+    let base = `ag-${r[iD].replace(/-/g, '')}-${String(r[iH] || '').replace(/\D/g, '').padStart(4, '0') || '0000'}`, id = base;
+    for (let n = 2; vus[id]; n++) id = `${base}-${n}`;
+    vus[id] = 1;
+    const motif = [r[iM], r[iC]].map(x => String(x || '').trim()).filter(Boolean).join(' · ');
+    trajets.push({ id, date: r[iD], de: String(r[iDe] || '').trim().slice(0, 300), a: String(r[iA] || '').trim().slice(0, 300),
+      motif: (motif || (type === 'Personnel' ? 'Personnel' : '')).slice(0, 300), km, ...(type === 'Personnel' ? { perso: true } : {}), source: 'Agent Nowis (synchro)' });
+  }
+  return { trajets, aClasser };
+}
+const cleTrajet = t => `${t.date}|${(+t.km || 0).toFixed(1)}|${String(t.a || '').toLowerCase().replace(/[^a-z0-9]/g, '')}`;
+async function synchroniserDeplacements() {
+  if (!cfg.depUrl || etatDep.enCours) return etatDep;
+  etatDep.enCours = true;
+  const res = { nouveaux: 0, misAJour: 0, retires: 0, verrouilles: 0 }; let aClasser = 0;
+  try {
+    const maintenant = new Date(), annees = [maintenant.getFullYear()];
+    if (maintenant.getMonth() === 0) annees.unshift(maintenant.getFullYear() - 1); // en janvier, finir l'année précédente
+    for (const annee of annees) {
+      let r;
+      try { r = await fetch(`${new URL(cfg.depUrl).origin}/api/deplacements/export?annee=${annee}`, { redirect: 'error', signal: AbortSignal.timeout(30000) }); }
+      catch { throw new Error('l\'agent Nowis ne répond pas (est-il ouvert sur cet ordinateur?)'); }
+      if (!r.ok) throw new Error(`l'agent Nowis répond ${r.status}`);
+      const x = trajetsAgent(await r.text(), annee);
+      aClasser += x.aClasser;
+      const avant = JSON.stringify(D.trajets), changements = [];
+      const voulu = Object.fromEntries(x.trajets.map(t => [t.id, t]));
+      const champs = t => JSON.stringify(['date', 'de', 'a', 'motif', 'km', 'perso', 'source'].map(k => t[k] ?? null));
+      // anciens imports par fichier des mêmes trajets : remplacés par la version synchronisée
+      const importes = {};
+      for (const [id, t] of Object.entries(D.trajets)) if (t.source === 'Agent Nowis (import)' && String(t.date || '').startsWith(annee)) importes[cleTrajet(t)] = id;
+      for (const t of x.trajets) {
+        const { id, ...doc } = t, loc = D.trajets[id];
+        if (loc && champs(loc) === champs(doc)) continue;
+        if (refusVerrou('trajets', loc, doc)) { res.verrouilles++; continue; }
+        const ancien = !loc && importes[cleTrajet(doc)];
+        if (ancien && !refusVerrou('trajets', D.trajets[ancien], null)) { changements.push({ id: ancien, avant: D.trajets[ancien] }); delete D.trajets[ancien]; }
+        else if (ancien) { res.verrouilles++; continue; }
+        changements.push({ id, avant: loc || null });
+        D.trajets[id] = { ...doc, sync: maintenant.toISOString() };
+        loc ? res.misAJour++ : res.nouveaux++;
+      }
+      for (const [id, t] of Object.entries(D.trajets)) {
+        if (!id.startsWith('ag-') || t.source !== 'Agent Nowis (synchro)' || !String(t.date || '').startsWith(annee) || voulu[id]) continue;
+        if (refusVerrou('trajets', t, null)) { res.verrouilles++; continue; }
+        changements.push({ id, avant: t }); delete D.trajets[id]; res.retires++;
+      }
+      if (changements.length) {
+        try { enregistrer(); } catch (e) { D.trajets = JSON.parse(avant); throw new Error(`écriture sur le disque impossible : ${e.message}`); }
+        for (const c of changements) journaliser('Agent Nowis (déplacements)', 'synchronisation', 'trajets', c.id, c.avant, D.trajets[c.id] || null);
+        diffuser('trajets');
+      }
+    }
+    const h = new Date();
+    Object.assign(etatDep, { derniere: h.toISOString(), resultat: res, erreur: '', aClasser, soir: h.getHours() >= cfg.depHeure ? dateLocale() : etatDep.soir });
+    if (res.nouveaux || res.misAJour || res.retires) console.log(`[${h.toLocaleTimeString('fr-CA')}] Déplacements de l'agent : ${res.nouveaux} nouveau(x), ${res.misAJour} mis à jour, ${res.retires} retiré(s).`);
+  } catch (e) {
+    etatDep.erreur = e.message;
+    console.error(`[${new Date().toLocaleTimeString('fr-CA')}] Déplacements de l'agent : ${e.message}`);
+  } finally { etatDep.enCours = false; }
+  return etatDep;
+}
+
 /* ---------- Courriels : factures récurrentes et rappels ---------- */
 const echap = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const COURRIEL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -863,7 +962,7 @@ async function traiter(req, res) {
   if (req.method !== 'GET' && req.headers['x-compta'] !== '1') return erreur(res, 403, 'origine', 'Requête refusée.');
 
   if (req.method === 'GET' && p === '/api/etat') {
-    return repondre(res, 200, { version: VERSION, ia: iaConfiguree(), sync: etatSync, dossier: DONNEES, reseau: cfg.reseau,
+    return repondre(res, 200, { version: VERSION, ia: iaConfiguree(), sync: etatSync, deplacements: etatDep, dossier: DONNEES, reseau: cfg.reseau,
       courriel: { configure: courrielConfigure(), expediteur: courrielConfigure() ? cfg.courrielExpediteur : '' }, copie: etatCopie,
       adresses: cfg.reseau ? adressesReseau().map(a => `http://${a}:${cfg.port}`) : [] });
   }
@@ -929,6 +1028,10 @@ async function traiter(req, res) {
     const devise = String(url.searchParams.get('devise') || '').toUpperCase(), date = String(url.searchParams.get('date') || '');
     if (!DEVISES.includes(devise) || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date > dateLocale()) return erreur(res, 400, 'invalid_argument', 'Devise ou date invalide.');
     return repondre(res, 200, await tauxBanqueCanada(devise, date));
+  }
+  if (req.method === 'POST' && p === '/api/deplacements/synchroniser') {
+    if (!cfg.depUrl) return erreur(res, 501, 'dep_non_configure', 'La synchronisation des déplacements est désactivée dans config.json.');
+    return repondre(res, 200, await synchroniserDeplacements());
   }
   if (req.method === 'POST' && p === '/api/synchroniser') {
     if (!crmConfigure()) return erreur(res, 501, 'crm_non_configure', 'La synchronisation avec le CRM n\'est pas configurée.');
@@ -1057,6 +1160,12 @@ serveur.listen(cfg.port, cfg.reseau ? '0.0.0.0' : '127.0.0.1', () => {
     etatSync.active = true;
     setTimeout(synchroniser, 1500);
     setInterval(synchroniser, cfg.crmMinutes * 60000).unref();
+  }
+  console.log(cfg.depUrl ? `Déplacements de l'agent Nowis : au démarrage, puis chaque soir à ${cfg.depHeure} h (ou dès que le serveur tourne après cette heure).` : 'Déplacements de l\'agent Nowis : synchronisation désactivée.');
+  if (cfg.depUrl) {
+    etatDep.active = true;
+    setTimeout(synchroniserDeplacements, 4000);
+    setInterval(() => { if (new Date().getHours() >= cfg.depHeure && etatDep.soir !== dateLocale()) synchroniserDeplacements(); }, 10 * 60000).unref();
   }
   console.log('\nLaissez cette fenêtre ouverte pendant que vous utilisez le logiciel. Fermez-la pour arrêter le serveur.\n');
   if (process.argv.includes('--ouvrir')) ouvrirNavigateur(adresseLocale);

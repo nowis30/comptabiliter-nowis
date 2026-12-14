@@ -262,6 +262,19 @@ Import des deplacements de l'agent Nowis (onglet Kilometrage et bureau) :
 - Un trajet deja inscrit (meme date, destination et distance) est ignore.
 - Le bouton Affaires / Personnel de chaque ligne change son type.
 
+Synchronisation automatique des deplacements (agent Nowis sur cet ordinateur) :
+- Le serveur lit le registre GPS de l'agent (http://127.0.0.1:8765) au demarrage,
+  puis chaque soir a 23 h. Si l'ordinateur ou l'agent est ferme a cette heure,
+  la synchronisation se fait au prochain demarrage du serveur. Bouton
+  "Synchroniser maintenant" dans Kilometrage et bureau.
+- Seuls les trajets classes Professionnel ou Personnel sont copies ; ceux
+  "A classer" arrivent une fois classes dans l'agent.
+- L'agent reste la source : un trajet corrige ou supprime dans l'agent l'est
+  aussi ici. Les trajets synchronises se corrigent donc dans l'agent.
+- Rien ne change dans une periode verrouillee.
+- Reglages facultatifs de config.json : "deplacements_url" ("" pour desactiver)
+  et "deplacements_heure" (0 a 23, 23 par defaut).
+
 Les deux cles restent dans config.json sur votre ordinateur : ne partagez pas ce fichier.
 Si une cle est perdue ou volee, demandez qu'on la desactive : un nouvel essai avec
 cette cle sera alors refuse.
