@@ -262,6 +262,11 @@ Import des deplacements de l'agent Nowis (onglet Kilometrage et bureau) :
 - Un trajet deja inscrit (meme date, destination et distance) est ignore.
 - Le bouton Affaires / Personnel de chaque ligne change son type.
 
+Pieces jointes du CRM :
+- Le PDF ou la photo joint a une facture fournisseur dans le CRM est telecharge
+  lors de la synchronisation et joint a l'ecriture correspondante (une seule fois).
+- Une piece retiree ici n'est pas remise par la synchronisation suivante.
+
 Synchronisation automatique des deplacements (agent Nowis sur cet ordinateur) :
 - Le serveur lit le registre GPS de l'agent (http://127.0.0.1:8765) au demarrage,
   puis chaque soir a 23 h. Si l'ordinateur ou l'agent est ferme a cette heure,

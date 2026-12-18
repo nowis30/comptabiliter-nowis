@@ -13,7 +13,7 @@ const crypto = require('node:crypto');
 const os = require('node:os');
 const { execFile } = require('node:child_process');
 
-const VERSION = '1.19.0';
+const VERSION = '1.20.0';
 const RACINE = __dirname;
 const PUBLIC = path.join(RACINE, 'public');
 const DONNEES = path.join(RACINE, 'donnees');
@@ -569,10 +569,53 @@ async function lireSource(src) {
   if (!x || !Array.isArray(x.factures) || !Array.isArray(x.loyers)) throw new Error('réponse incomplète');
   return x;
 }
+/** Pièces jointes des factures fournisseurs du CRM : téléchargées une fois, puis jointes à l'écriture correspondante.
+ *  Un CRM dont la fonction compta-sync ne connaît pas encore les documents est simplement ignoré. */
+async function piecesDuCrm(src) {
+  const r0 = { jointes: 0, erreurs: 0 };
+  const base = `${new URL(src.url).origin}/functions/v1/compta-sync`, auth = { Authorization: `Bearer ${src.cle}` };
+  let liste;
+  try {
+    const r = await fetch(`${base}?documents=1`, { headers: auth, redirect: 'error', signal: AbortSignal.timeout(30000) });
+    liste = r.ok ? await r.json().catch(() => null) : null;
+  } catch { return r0; }
+  if (!Array.isArray(liste)) return r0; // ancienne version de compta-sync : pas de pièces offertes
+  for (const doc of liste) {
+    if (!doc || !/^[0-9a-f-]{36}$/i.test(String(doc.id)) || !TYPES_FICHIERS[doc.type] || +doc.taille > MAX_FICHIER) continue;
+    const id = `imm-${cle8(doc.facture)}`, e = D.ecritures[id];
+    // Même facture (même identifiant) : une facture présente dans deux bases peut avoir sa pièce dans l'autre.
+    if (!e || !e.crm || e.crm.id !== doc.facture || (e.crm.pieces || []).includes(doc.id) || (e.pieces || []).some(p => p.crm === doc.id)) continue; // une pièce retirée ici ne revient pas
+    const nomDoc = String(doc.nom || '').trim().toLowerCase();
+    if (nomDoc && (e.pieces || []).some(p => String(p.nom || '').trim().toLowerCase() === nomDoc)) {
+      // déjà jointe à la main : on la retient pour ne pas la proposer de nouveau
+      try { modifier('ecritures', id, () => { e.crm = { ...e.crm, pieces: [...(e.crm.pieces || []), doc.id] }; }); } catch { /* réessayé plus tard */ }
+      continue;
+    }
+    try {
+      const r = await fetch(`${base}?document=${doc.id}`, { headers: auth, redirect: 'error', signal: AbortSignal.timeout(60000) });
+      if (!r.ok) throw new Error(`réponse ${r.status}`);
+      const type = String(r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase(), corps = Buffer.from(await r.arrayBuffer());
+      if (!TYPES_FICHIERS[type] || !corps.length || corps.length > MAX_FICHIER || !signatureOk(type, corps)) throw new Error('fichier non reconnu');
+      const fid = crypto.randomBytes(16).toString('hex');
+      fs.writeFileSync(path.join(FICHIERS, fid + TYPES_FICHIERS[type]), corps);
+      const avant = JSON.parse(JSON.stringify(e));
+      const nom = String(doc.nom || 'piece-du-crm').replace(/[\u0000-\u001f]/g, '').slice(0, 200);
+      try { modifier('ecritures', id, () => { e.pieces = [...(e.pieces || []), { id: fid, nom, type, crm: doc.id }]; e.crm = { ...e.crm, pieces: [...(e.crm.pieces || []), doc.id] }; }); }
+      catch (x) { fs.rmSync(path.join(FICHIERS, fid + TYPES_FICHIERS[type]), { force: true }); throw x; }
+      journaliser(src.nom, 'synchronisation', 'ecritures', id, avant, e, { resume: `Pièce jointe du CRM : ${nom}` });
+      r0.jointes++;
+    } catch (x) {
+      r0.erreurs++;
+      console.error(`[${new Date().toLocaleTimeString('fr-CA')}] ${src.nom} : pièce « ${doc.nom} » non récupérée (${x.message}).`);
+    }
+  }
+  if (r0.jointes) diffuser('ecritures');
+  return r0;
+}
 async function synchroniser() {
   if (!crmConfigure() || etatSync.enCours) return etatSync;
   etatSync.enCours = true;
-  const total = { nouvelles: 0, misesAJour: 0, aVerifier: 0, contacts: 0, inchangees: 0 }, erreurs = [], detail = [];
+  const total = { nouvelles: 0, misesAJour: 0, aVerifier: 0, contacts: 0, inchangees: 0, pieces: 0 }, erreurs = [], detail = [];
   try {
     for (const src of sourcesCrm()) {
       try {
@@ -588,6 +631,9 @@ async function synchroniser() {
           }
           diffuser('ecritures'); diffuser('contacts');
         }
+        const pj = await piecesDuCrm(src);
+        resultat.pieces = pj.jointes;
+        if (pj.jointes) console.log(`[${new Date().toLocaleTimeString('fr-CA')}] ${src.nom} : ${pj.jointes} pièce(s) jointe(s) récupérée(s).`);
         for (const k of Object.keys(total)) total[k] += resultat[k] || 0;
         detail.push({ nom: src.nom, resultat });
         if (resultat.nouvelles || resultat.misesAJour || resultat.aVerifier || resultat.contacts) {

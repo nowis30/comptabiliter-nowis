@@ -91,3 +91,43 @@ end;
 $$;
 revoke all on function public.compta_sync_export(text) from public, anon, authenticated;
 grant execute on function public.compta_sync_export(text) to service_role;
+
+-- Pièces jointes des factures fournisseurs (PDF, photos) : liste, ou un document précis.
+-- Sert aussi pour Saint-Lucien (même schéma). Lecture seule.
+create or replace function public.compta_sync_documents(p_token_sha256 text, p_document_id uuid default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path to ''
+as $$
+declare
+  cid uuid;
+  org uuid;
+  r jsonb;
+begin
+  select c.id, c.organization_id into cid, org
+  from public.compta_sync_clients c
+  where c.token_sha256 = p_token_sha256 and c.enabled;
+  if org is null then
+    raise exception using errcode = '42501', message = 'COMPTA_AUTH';
+  end if;
+  if p_document_id is null then
+    return coalesce((select jsonb_agg(jsonb_build_object(
+        'facture', i.id, 'id', d.id, 'nom', d.name, 'type', d.mime_type, 'taille', d.size_bytes, 'maj', d.updated_at) order by d.created_at)
+      from public.invoices i
+      join public.documents d on d.id = coalesce(i.supporting_document_id, i.source_document_id) and d.organization_id = org
+      where i.organization_id = org), '[]'::jsonb);
+  end if;
+  select jsonb_build_object('chemin', d.object_path, 'type', d.mime_type, 'nom', d.name) into r
+  from public.documents d
+  where d.id = p_document_id and d.organization_id = org
+    and exists (select 1 from public.invoices i where i.organization_id = org
+                and p_document_id in (i.supporting_document_id, i.source_document_id));
+  if r is null then
+    raise exception using errcode = 'P0002', message = 'COMPTA_DOC';
+  end if;
+  return r;
+end;
+$$;
+revoke all on function public.compta_sync_documents(text, uuid) from public, anon, authenticated;
+grant execute on function public.compta_sync_documents(text, uuid) to service_role;
